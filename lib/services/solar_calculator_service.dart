@@ -1,4 +1,4 @@
-﻿class ApplianceUsage {
+class ApplianceUsage {
   final String name;
   final double quantity;
   final double wattage;
@@ -27,18 +27,12 @@ class SolarCalculationResult {
 }
 
 class SolarCalculatorService {
-
-  static SolarCalculationResult calculate(
-    List<ApplianceUsage> appliances,
-  ) {
-
+  static SolarCalculationResult calculate(List<ApplianceUsage> appliances) {
     double totalDailyWh = 0;
 
     for (int i = 0; i < appliances.length; i++) {
       double consumption =
-          appliances[i].quantity *
-          appliances[i].wattage *
-          appliances[i].hours;
+          appliances[i].quantity * appliances[i].wattage * appliances[i].hours;
 
       totalDailyWh = totalDailyWh + consumption;
     }

@@ -1,12 +1,79 @@
 ﻿import 'package:material_ui/material_ui.dart';
 
-class ProductDetailsScreen extends StatelessWidget {
+import '../database/hive_database.dart';
+
+class ProductDetailsScreen extends StatefulWidget {
   final Map<String, String> product;
 
-  const ProductDetailsScreen({
-    super.key,
-    required this.product,
-  });
+  const ProductDetailsScreen({super.key, required this.product});
+
+  @override
+  State<ProductDetailsScreen> createState() => _ProductDetailsScreenState();
+}
+
+class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
+  final HiveDatabase database = HiveDatabase();
+
+  bool isSaved = false;
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    checkSavedStatus();
+  }
+
+  void checkSavedStatus() {
+    isSaved = database.isProductSaved(widget.product);
+    isLoading = false;
+  }
+
+  Future<void> toggleSaveProduct() async {
+    if (isLoading) return;
+
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      if (isSaved) {
+        await database.deleteSavedProduct(widget.product);
+        isSaved = false;
+      } else {
+        final added = await database.addSavedProduct(widget.product);
+
+        if (!added) {
+          isSaved = true;
+        } else {
+          isSaved = true;
+        }
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isSaved
+                ? 'Product saved successfully!'
+                : 'Product removed from saved products.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Something went wrong: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,29 +100,23 @@ class ProductDetailsScreen extends StatelessWidget {
                 color: Colors.green.shade700,
               ),
             ),
-
             const SizedBox(height: 24),
-
             Text(
-              product['category'] ?? 'Solar Product',
+              widget.product['category'] ?? 'Solar Product',
               style: TextStyle(
                 color: Colors.green.shade700,
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             Text(
-              product['name'] ?? 'Product Name',
+              widget.product['name'] ?? 'Product Name',
               style: const TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 20),
-
             const Text(
               'Product Specifications',
               style: TextStyle(
@@ -63,15 +124,14 @@ class ProductDetailsScreen extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 12),
-
-            detailRow('Brand', product['brand'] ?? 'Not available'),
-            detailRow('Capacity', product['capacity'] ?? 'Not available'),
-            detailRow('Price', product['price'] ?? 'Not available'),
-
+            detailRow('Brand', widget.product['brand'] ?? 'Not available'),
+            detailRow(
+              'Capacity',
+              widget.product['capacity'] ?? 'Not available',
+            ),
+            detailRow('Price', widget.product['price'] ?? 'Not available'),
             const SizedBox(height: 20),
-
             const Text(
               'Description',
               style: TextStyle(
@@ -79,27 +139,31 @@ class ProductDetailsScreen extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             Text(
-              product['description'] ?? 'No description available.',
+              widget.product['description'] ?? 'No description available.',
               style: const TextStyle(fontSize: 15),
             ),
-
             const SizedBox(height: 25),
-
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Product saved feature coming soon!'),
-                    ),
-                  );
-                },
-                child: const Text('Save Product'),
+              child: ElevatedButton.icon(
+                onPressed: isLoading ? null : toggleSaveProduct,
+                icon: Icon(
+                  isSaved ? Icons.bookmark : Icons.bookmark_border,
+                ),
+                label: Text(
+                  isLoading
+                      ? 'Please wait...'
+                      : isSaved
+                          ? 'Remove Saved Product'
+                          : 'Save Product',
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isSaved ? Colors.grey.shade700 : Colors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                ),
               ),
             ),
           ],
@@ -119,10 +183,7 @@ class ProductDetailsScreen extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-            ),
+            child: Text(value, textAlign: TextAlign.end),
           ),
         ],
       ),

@@ -1,4 +1,4 @@
-﻿import 'package:hive_ce/hive_ce.dart';
+import 'package:hive_ce/hive_ce.dart';
 
 class HiveService {
   static const String savedPlansBoxName = 'savedPlans';

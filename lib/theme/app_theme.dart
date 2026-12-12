@@ -5,9 +5,7 @@ class AppTheme {
     useMaterial3: true,
     primarySwatch: Colors.green,
     scaffoldBackgroundColor: Colors.white,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: Colors.green,
-    ),
+    colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
     appBarTheme: const AppBarTheme(
       backgroundColor: Colors.white,
       foregroundColor: Colors.black,

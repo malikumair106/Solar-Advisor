@@ -38,6 +38,7 @@ dependencies:
   hive_ce: ^2.24.0
   hive_ce_flutter: ^2.6.0
   supabase_flutter: ^2.18.3
+  provider: ^6.1.6
 
 dev_dependencies:
   flutter_test:

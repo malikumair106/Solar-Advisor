@@ -4,8 +4,7 @@ class CostEstimationScreen extends StatefulWidget {
   const CostEstimationScreen({super.key});
 
   @override
-  State<CostEstimationScreen> createState() =>
-      _CostEstimationScreenState();
+  State<CostEstimationScreen> createState() => _CostEstimationScreenState();
 }
 
 class _CostEstimationScreenState extends State<CostEstimationScreen> {
@@ -25,50 +24,101 @@ class _CostEstimationScreenState extends State<CostEstimationScreen> {
       TextEditingController(text: '0');
 
   double totalCost = 0;
+  bool hasCalculated = false;
 
   double getAmount(TextEditingController controller) {
-    return double.tryParse(controller.text) ?? 0;
+    return double.tryParse(controller.text.trim()) ?? 0;
   }
 
   void calculateCost() {
-    final panel = getAmount(panelController);
-    final inverter = getAmount(inverterController);
-    final battery = getAmount(batteryController);
-    final accessories = getAmount(accessoriesController);
-    final installation = getAmount(installationController);
+    final controllers = [
+      panelController,
+      inverterController,
+      batteryController,
+      accessoriesController,
+      installationController,
+    ];
 
-    if ([panel, inverter, battery, accessories, installation]
-        .any((amount) => amount < 0)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cost cannot be negative.'),
-        ),
-      );
-      return;
+    for (final controller in controllers) {
+      final value = controller.text.trim();
+
+      if (value.isEmpty || double.tryParse(value) == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enter valid costs in all fields.'),
+          ),
+        );
+        return;
+      }
+
+      if (double.parse(value) < 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cost cannot be negative.')),
+        );
+        return;
+      }
     }
 
     setState(() {
-      totalCost =
-          panel + inverter + battery + accessories + installation;
+      totalCost = controllers.fold(
+        0,
+        (sum, controller) => sum + getAmount(controller),
+      );
+      hasCalculated = true;
     });
   }
 
-  Widget costField(
-    String title,
-    TextEditingController controller,
-  ) {
+  Widget costField(String title, TextEditingController controller) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: TextField(
         controller: controller,
-        keyboardType: const TextInputType.numberWithOptions(
-          decimal: true,
-        ),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: title,
           prefixText: 'Rs. ',
           border: const OutlineInputBorder(),
         ),
+      ),
+    );
+  }
+
+  Widget breakdownRow(String title, double amount) {
+    final percentage =
+        totalCost > 0 ? (amount / totalCost) * 100 : 0.0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: Text(title)),
+              Text(
+                'Rs. ${amount.toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          LinearProgressIndicator(
+            value: percentage / 100,
+            backgroundColor: Colors.grey.shade200,
+            color: Colors.green,
+          ),
+          const SizedBox(height: 3),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '${percentage.toStringAsFixed(1)}%',
+              style: TextStyle(
+                color: Colors.grey.shade600,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -103,17 +153,13 @@ class _CostEstimationScreenState extends State<CostEstimationScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Enter estimated prices in Pakistani Rupees (PKR).',
-            ),
+            const Text('Enter estimated prices in Pakistani Rupees (PKR).'),
             const SizedBox(height: 22),
-
             costField('Solar Panels Cost', panelController),
             costField('Inverter Cost', inverterController),
             costField('Battery Cost', batteryController),
             costField('Accessories Cost', accessoriesController),
             costField('Installation Charges', installationController),
-
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -121,9 +167,7 @@ class _CostEstimationScreenState extends State<CostEstimationScreen> {
                 child: const Text('Calculate Total Cost'),
               ),
             ),
-
             const SizedBox(height: 25),
-
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
@@ -150,6 +194,40 @@ class _CostEstimationScreenState extends State<CostEstimationScreen> {
                       'This is an estimate based on the prices you enter.',
                       textAlign: TextAlign.center,
                     ),
+                    if (hasCalculated) ...[
+                      const Divider(height: 30),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Cost Breakdown',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      breakdownRow(
+                        'Solar Panels',
+                        getAmount(panelController),
+                      ),
+                      breakdownRow(
+                        'Inverter',
+                        getAmount(inverterController),
+                      ),
+                      breakdownRow(
+                        'Battery',
+                        getAmount(batteryController),
+                      ),
+                      breakdownRow(
+                        'Accessories',
+                        getAmount(accessoriesController),
+                      ),
+                      breakdownRow(
+                        'Installation',
+                        getAmount(installationController),
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -1,4 +1,13 @@
-﻿import 'package:material_ui/material_ui.dart';
+﻿import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+import '../database/hive_database.dart';
+import '../database/supabase_database.dart';
+import '../models/appliance_model.dart';
+import '../models/solar_plan_model.dart';
 import '../services/solar_calculator_service.dart';
 
 class ApplianceTemplate {
@@ -39,10 +48,10 @@ class ApplianceEntry {
     String quantity = '1',
     String wattage = '',
     String hours = '',
-  })  : nameController = TextEditingController(text: name),
-        quantityController = TextEditingController(text: quantity),
-        wattageController = TextEditingController(text: wattage),
-        hoursController = TextEditingController(text: hours);
+  }) : nameController = TextEditingController(text: name),
+       quantityController = TextEditingController(text: quantity),
+       wattageController = TextEditingController(text: wattage),
+       hoursController = TextEditingController(text: hours);
 
   void dispose() {
     nameController.dispose();
@@ -73,6 +82,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   String selectedCategory = 'All';
   int selectedInputTab = 0;
   SolarCalculationResult? result;
+  bool hasCalculated = false;
   int customCounter = 0;
 
   final List<ApplianceTemplate> predefinedAppliances = const [
@@ -279,20 +289,12 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   ];
 
   List<String> get categories {
-    return [
-      'All',
-      'Cooling',
-      'Kitchen',
-      'Electronics',
-      'Household',
-      'Water',
-    ];
+    return ['All', 'Cooling', 'Kitchen', 'Electronics', 'Household', 'Water'];
   }
 
   void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool isSelected(String id) {
@@ -336,9 +338,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         wattage <= 0 ||
         hours <= 0 ||
         hours > 24) {
-      showMessage(
-        'Enter a valid name, wattage and daily hours (maximum 24).',
-      );
+      showMessage('Enter a valid name, wattage and daily hours (maximum 24).');
       return;
     }
 
@@ -385,14 +385,11 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
       String name = entry.nameController.text.trim();
 
-      double? quantity =
-          double.tryParse(entry.quantityController.text);
+      double? quantity = double.tryParse(entry.quantityController.text);
 
-      double? wattage =
-          double.tryParse(entry.wattageController.text);
+      double? wattage = double.tryParse(entry.wattageController.text);
 
-      double? hours =
-          double.tryParse(entry.hoursController.text);
+      double? hours = double.tryParse(entry.hoursController.text);
 
       if (name.isEmpty ||
           quantity == null ||
@@ -419,13 +416,128 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 
   void updateCalculationValue() {
-    result = getCalculation();
+    result = null;
+    hasCalculated = false;
+    final currentCalculation = getCalculation();
+
+    final provider = context.read<UserProvider>();
+
+    final applianceData = appliances.map((entry) {
+      return {
+        'id': entry.id,
+        'name': entry.nameController.text,
+        'quantity': double.tryParse(entry.quantityController.text) ?? 0,
+        'wattage': double.tryParse(entry.wattageController.text) ?? 0,
+        'hours': double.tryParse(entry.hoursController.text) ?? 0,
+      };
+    }).toList();
+
+    provider.updateAppliances(applianceData);
+    provider.setSolarSystemSize(currentCalculation?.solarCapacity ?? 0);
   }
 
   void updateCalculation() {
     setState(() {
       updateCalculationValue();
     });
+  }
+
+  Future<void> saveCurrentPlan() async {
+    final currentResult = getCalculation();
+
+    if (currentResult == null) {
+      showMessage('Please select appliances and enter valid readings first.');
+      return;
+    }
+
+    final nameController = TextEditingController();
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Save Solar Plan'),
+          content: TextField(
+            controller: nameController,
+            decoration: const InputDecoration(
+              labelText: 'Enter plan name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+
+                if (name.isEmpty) return;
+
+                final applianceModels = appliances.map((entry) {
+                  return ApplianceModel(
+                    id: entry.id,
+                    name: entry.nameController.text.trim(),
+                    category: entry.category,
+                    quantity: double.parse(entry.quantityController.text).toInt(),
+                    wattage: double.parse(entry.wattageController.text),
+                    hours: double.parse(entry.hoursController.text),
+                  );
+                }).toList();
+
+                double totalLoad = 0;
+
+                for (final item in applianceModels) {
+                  totalLoad += item.quantity * item.wattage;
+                }
+
+                final solarPlan = SolarPlanModel(
+                  id: DateTime.now().microsecondsSinceEpoch.toString(),
+                  userId: SupabaseDatabase().currentUserId ?? '',
+                  appliances: applianceModels,
+                  totalLoad: totalLoad,
+                  dailyUnits: currentResult.dailyUnits,
+                  solarCapacity: currentResult.solarCapacity,
+                  panelCount: currentResult.panelCount,
+                  createdAt: DateTime.now(),
+                );
+
+                final planData = solarPlan.toMap();
+
+                final savedPlan = <String, String>{
+                  'id': solarPlan.id,
+                  'name': name,
+                  'user_id': solarPlan.userId,
+                  'appliances': jsonEncode(planData['appliances']),
+                  'total_load': solarPlan.totalLoad.toString(),
+                  'dailyUnits': solarPlan.dailyUnits.toStringAsFixed(2),
+                  'monthlyUnits': currentResult.monthlyUnits.toStringAsFixed(2),
+                  'capacity': '${solarPlan.solarCapacity.toStringAsFixed(2)} kW',
+                  'panels': solarPlan.panelCount.toString(),
+                  'created_at': solarPlan.createdAt.toIso8601String(),
+                };
+
+                await HiveDatabase().addSavedPlan(savedPlan);
+
+                if (!mounted) return;
+
+                context.read<UserProvider>().updateSavedPlans(
+                  HiveDatabase().getSavedPlans(),
+                );
+
+                if (!dialogContext.mounted) return;
+                Navigator.pop(dialogContext);
+                showMessage('Solar plan saved successfully!');
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
   }
 
   void calculateSolarRequirement() {
@@ -440,6 +552,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
     setState(() {
       result = calculation;
+      hasCalculated = true;
     });
 
     showMessage('Solar calculation completed!');
@@ -472,10 +585,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade600,
-                ),
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
               ),
             ],
           ),
@@ -490,8 +600,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: categories.length,
-        separatorBuilder: (context, index) =>
-            const SizedBox(width: 8),
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           String category = categories[index];
           bool selected = selectedCategory == category;
@@ -509,7 +618,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             labelStyle: TextStyle(
               color: selected ? Colors.white : darkGreen,
               fontWeight: FontWeight.w600,
-              fontSize: 12,
+              fontSize: 11,
             ),
             side: BorderSide(
               color: selected ? primaryGreen : Colors.grey.shade300,
@@ -521,21 +630,20 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 
   Widget buildPredefinedGrid() {
-    List<ApplianceTemplate> filteredAppliances =
-        selectedCategory == 'All'
-            ? predefinedAppliances
-            : predefinedAppliances
-                .where((item) => item.category == selectedCategory)
-                .toList();
+    List<ApplianceTemplate> filteredAppliances = selectedCategory == 'All'
+        ? predefinedAppliances
+        : predefinedAppliances
+              .where((item) => item.category == selectedCategory)
+              .toList();
 
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: filteredAppliances.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
+        crossAxisCount: 3,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
         childAspectRatio: 3.2,
       ),
       itemBuilder: (context, index) {
@@ -544,59 +652,56 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
         return InkWell(
           onTap: () => toggleAppliance(template),
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(14),
           child: Container(
-            padding: const EdgeInsets.all(7),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
             decoration: BoxDecoration(
-              color: selected
-                  ? const Color(0xFFE4F4EA)
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(15),
+              color: selected ? const Color(0xFFE4F4EA) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected
-                    ? primaryGreen
-                    : const Color(0xFFE3EBE5),
+                color: selected ? primaryGreen : const Color(0xFFE3EBE5),
                 width: selected ? 1.5 : 1,
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Stack(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Icon(
-                      template.icon,
-                      color: primaryGreen,
-                      size: 25,
-                    ),
-                    Icon(
-                      selected
-                          ? Icons.check_circle
-                          : Icons.add_circle_outline,
-                      color: selected
-                          ? primaryGreen
-                          : Colors.grey.shade400,
-                      size: 21,
-                    ),
-                  ],
-                ),
-                Text(
-                  template.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: darkGreen,
+                Align(
+                  alignment: Alignment.topRight,
+                  child: Icon(
+                    selected ? Icons.check_circle : Icons.add_circle_outline,
+                    color: selected ? primaryGreen : Colors.grey.shade400,
+                    size: 18,
                   ),
                 ),
-                Text(
-                  '${template.wattage} W  •  ${template.hours} hrs/day',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.grey.shade600,
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(template.icon, color: primaryGreen, size: 20),
+                      const SizedBox(height: 3),
+                      Text(
+                        template.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: darkGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${template.wattage} W',
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -623,14 +728,10 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         labelText: label,
         filled: true,
         fillColor: const Color(0xFFFAFCFA),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(11),
-          borderSide: const BorderSide(
-            color: Color(0xFFE1EAE3),
-          ),
+          borderSide: const BorderSide(color: Color(0xFFE1EAE3)),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 11,
@@ -661,11 +762,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   color: const Color(0xFFE2F3E9),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  entry.icon,
-                  color: primaryGreen,
-                  size: 22,
-                ),
+                child: Icon(entry.icon, color: primaryGreen, size: 22),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -685,10 +782,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               ),
               IconButton(
                 onPressed: () => removeAppliance(index),
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: Colors.red,
-                ),
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
               ),
             ],
           ),
@@ -729,11 +823,8 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             child: Text(
               entry.isCustom
                   ? 'Custom appliance'
-                  : 'Predefined appliance • Readings are editable',
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.grey.shade600,
-              ),
+                  : 'Predefined appliance ï¿½ Readings are editable',
+              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
             ),
           ),
         ],
@@ -752,10 +843,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          inputField(
-            controller: nameController,
-            label: 'Appliance Name',
-          ),
+          inputField(controller: nameController, label: 'Appliance Name'),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -830,11 +918,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 ),
               ),
               Expanded(
-                child: _buildInputTabButton(
-                  'Manual Entry',
-                  Icons.edit_note,
-                  1,
-                ),
+                child: _buildInputTabButton('Manual Entry', Icons.edit_note, 1),
               ),
             ],
           ),
@@ -892,10 +976,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   ? 'Select appliances from the list above.'
                   : 'No custom appliances added yet.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey.shade600,
-              ),
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
             ),
           ),
 
@@ -904,11 +985,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     );
   }
 
-  Widget _buildInputTabButton(
-    String title,
-    IconData icon,
-    int index,
-  ) {
+  Widget _buildInputTabButton(String title, IconData icon, int index) {
     bool isActive = selectedInputTab == index;
 
     return InkWell(
@@ -919,21 +996,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       },
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          vertical: 12,
-          horizontal: 5,
-        ),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 5),
         decoration: BoxDecoration(
           color: isActive ? primaryGreen : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           children: [
-            Icon(
-              icon,
-              size: 20,
-              color: isActive ? Colors.white : darkGreen,
-            ),
+            Icon(icon, size: 20, color: isActive ? Colors.white : darkGreen),
             const SizedBox(height: 4),
             Text(
               title,
@@ -949,8 +1019,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       ),
     );
   }
+
   Widget buildResultCard() {
-    if (result == null) {
+    if (!hasCalculated || result == null) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(18),
@@ -961,11 +1032,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         ),
         child: Column(
           children: [
-            const Icon(
-              Icons.analytics_outlined,
-              color: primaryGreen,
-              size: 35,
-            ),
+            const Icon(Icons.analytics_outlined, color: primaryGreen, size: 35),
             const SizedBox(height: 8),
             const Text(
               'Your Solar Estimate',
@@ -977,12 +1044,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             ),
             const SizedBox(height: 5),
             Text(
-              'Select appliances and enter valid readings to see your live estimate.',
+              'Enter your appliance details and press Calculate Solar Requirement to see your estimate.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey.shade600,
-              ),
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
             ),
           ],
         ),
@@ -993,10 +1057,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [
-            Color(0xFFE5F5EB),
-            Color(0xFFF5FBF6),
-          ],
+          colors: [Color(0xFFE5F5EB), Color(0xFFF5FBF6)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -1034,13 +1095,10 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             'Required Solar Capacity',
             '${result!.solarCapacity.toStringAsFixed(2)} kW',
           ),
-          buildResultRow(
-            '550W Solar Panels',
-            '${result!.panelCount} Panels',
-          ),
+          buildResultRow('550W Solar Panels', '${result!.panelCount} Panels'),
           const SizedBox(height: 12),
           Text(
-            'Live estimate updates when you change appliance readings. '
+            'This estimate is based on your entered appliance readings. '
             'Based on 4.5 peak sun hours and 80% system efficiency. '
             'Actual requirements depend on location, roof conditions, '
             'shading and equipment.',
@@ -1048,6 +1106,19 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               fontSize: 11,
               color: Colors.grey.shade700,
               height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: saveCurrentPlan,
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: const Text('Save This Plan'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: primaryGreen,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
             ),
           ),
         ],
@@ -1063,10 +1134,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                color: darkGreen,
-                fontSize: 13,
-              ),
+              style: const TextStyle(color: darkGreen, fontSize: 13),
             ),
           ),
           Text(
@@ -1102,10 +1170,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       appBar: AppBar(
         title: const Text(
           'Solar Calculator',
-          style: TextStyle(
-            color: darkGreen,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: darkGreen, fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
         foregroundColor: darkGreen,
@@ -1126,11 +1191,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.solar_power,
-                    color: Colors.white,
-                    size: 32,
-                  ),
+                  Icon(Icons.solar_power, color: Colors.white, size: 32),
                   SizedBox(height: 10),
                   Text(
                     'Calculate Your Solar Needs',
@@ -1145,7 +1206,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                     'Select your home appliances, edit their usage and discover your solar requirements.',
                     style: TextStyle(
                       color: Colors.white70,
-                      fontSize: 12,
+                      fontSize: 11,
                       height: 1.5,
                     ),
                   ),
@@ -1157,7 +1218,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             buildInputTabs(),
 
             const SizedBox(height: 27),
-
 
             sectionHeading(
               '4. Your Solar Results',
@@ -1178,10 +1238,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 icon: const Icon(Icons.calculate_outlined),
                 label: const Text(
                   'Calculate Solar Requirement',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: primaryGreen,
@@ -1201,6 +1258,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     );
   }
 }
+
+
+
 
 
 

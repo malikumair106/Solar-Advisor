@@ -1,4 +1,7 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
 
 class CompareScreen extends StatefulWidget {
   const CompareScreen({super.key});
@@ -56,6 +59,16 @@ class _CompareScreenState extends State<CompareScreen> {
   String firstProductName = 'LONGi Solar Panel';
   String secondProductName = 'Jinko Solar Panel';
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        saveComparison();
+      }
+    });
+  }
+
   Map<String, String> get firstProduct {
     return products.firstWhere(
       (product) => product['name'] == firstProductName,
@@ -65,6 +78,13 @@ class _CompareScreenState extends State<CompareScreen> {
   Map<String, String> get secondProduct {
     return products.firstWhere(
       (product) => product['name'] == secondProductName,
+    );
+  }
+
+  void saveComparison() {
+    context.read<UserProvider>().setCompareProducts(
+      firstProduct,
+      secondProduct,
     );
   }
 
@@ -80,14 +100,8 @@ class _CompareScreenState extends State<CompareScreen> {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
-          Expanded(
-            flex: 2,
-            child: Text(first, textAlign: TextAlign.center),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(second, textAlign: TextAlign.center),
-          ),
+          Expanded(flex: 2, child: Text(first, textAlign: TextAlign.center)),
+          Expanded(flex: 2, child: Text(second, textAlign: TextAlign.center)),
         ],
       ),
     );
@@ -96,10 +110,7 @@ class _CompareScreenState extends State<CompareScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Compare Products'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('Compare Products'), centerTitle: true),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -107,21 +118,15 @@ class _CompareScreenState extends State<CompareScreen> {
           children: [
             const Text(
               'Select Products to Compare',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 18),
-
             const Text('First Product'),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
               initialValue: firstProductName,
               isExpanded: true,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(border: OutlineInputBorder()),
               items: products.map((product) {
                 return DropdownMenuItem<String>(
                   value: product['name'],
@@ -133,20 +138,17 @@ class _CompareScreenState extends State<CompareScreen> {
                   setState(() {
                     firstProductName = value;
                   });
+                  saveComparison();
                 }
               },
             ),
-
             const SizedBox(height: 18),
-
             const Text('Second Product'),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
               initialValue: secondProductName,
               isExpanded: true,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(border: OutlineInputBorder()),
               items: products.map((product) {
                 return DropdownMenuItem<String>(
                   value: product['name'],
@@ -158,32 +160,22 @@ class _CompareScreenState extends State<CompareScreen> {
                   setState(() {
                     secondProductName = value;
                   });
+                  saveComparison();
                 }
               },
             ),
-
             const SizedBox(height: 28),
-
             const Text(
               'Comparison Results',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-
             const SizedBox(height: 15),
-
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   children: [
-                    comparisonRow(
-                      'Specification',
-                      'Product 1',
-                      'Product 2',
-                    ),
+                    comparisonRow('Specification', 'Product 1', 'Product 2'),
                     const Divider(),
                     comparisonRow(
                       'Name',
@@ -218,9 +210,7 @@ class _CompareScreenState extends State<CompareScreen> {
                 ),
               ),
             ),
-
             const SizedBox(height: 16),
-
             const Text(
               'Note: Product specifications and prices are sample catalogue data. Verify actual model specifications and market prices before making a purchase.',
               style: TextStyle(fontSize: 13),
@@ -231,4 +221,3 @@ class _CompareScreenState extends State<CompareScreen> {
     );
   }
 }
-

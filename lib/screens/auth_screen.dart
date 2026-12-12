@@ -1,5 +1,8 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
 
 import 'home_screen.dart';
 
@@ -42,36 +45,46 @@ class _AuthScreenState extends State<AuthScreen> {
       final supabase = Supabase.instance.client;
 
       if (isLogin) {
-        await supabase.auth.signInWithPassword(
+        final response = await supabase.auth.signInWithPassword(
           email: emailController.text.trim(),
           password: passwordController.text,
         );
 
+        final user = response.user;
+        final email = user?.email ?? emailController.text.trim();
+        final name =
+            user?.userMetadata?['full_name']?.toString() ??
+            (email.contains('@') ? email.split('@')[0] : '');
+
         if (!mounted) return;
+
+        context.read<UserProvider>().setUserName(name);
+        context.read<UserProvider>().setUserEmail(email);
 
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(
-            builder: (context) => const HomeScreen(),
-          ),
+          MaterialPageRoute(builder: (context) => const HomeScreen()),
         );
       } else {
         final response = await supabase.auth.signUp(
           email: emailController.text.trim(),
           password: passwordController.text,
-          data: {
-            'full_name': nameController.text.trim(),
-          },
+          data: {'full_name': nameController.text.trim()},
         );
 
         if (!mounted) return;
 
         if (response.session != null) {
+          final user = response.user;
+          final email = user?.email ?? '';
+          final name = nameController.text.trim();
+
+          context.read<UserProvider>().setUserName(name);
+          context.read<UserProvider>().setUserEmail(email);
+
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(
-              builder: (context) => const HomeScreen(),
-            ),
+            MaterialPageRoute(builder: (context) => const HomeScreen()),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -92,10 +105,7 @@ class _AuthScreenState extends State<AuthScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error.message), backgroundColor: Colors.red),
       );
     } catch (error) {
       if (!mounted) return;
@@ -128,19 +138,12 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(
-                    Icons.solar_power,
-                    size: 75,
-                    color: Colors.green,
-                  ),
+                  const Icon(Icons.solar_power, size: 75, color: Colors.green),
                   const SizedBox(height: 12),
                   const Text(
                     'Solar Advisor',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Text(

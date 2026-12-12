@@ -1,0 +1,3554 @@
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\main.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
+
+import 'theme/app_theme.dart';
+import 'screens/auth_screen.dart';
+import 'config/supabase_config.dart';
+import 'providers/user_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Hive.initFlutter();
+  await Hive.openBox('savedPlans');
+
+  await Supabase.initialize(
+    url: SupabaseConfig.projectUrl,
+    publishableKey: SupabaseConfig.publishableKey,
+  );
+
+  final user = Supabase.instance.client.auth.currentUser;
+  final email = user?.email ?? '';
+
+  final initialName =
+      user?.userMetadata?['full_name']?.toString() ??
+      (email.contains('@') ? email.split('@')[0] : '');
+
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => UserProvider(userName: initialName, userEmail: email),
+      child: const SolarAdvisorApp(),
+    ),
+  );
+}
+
+class SolarAdvisorApp extends StatelessWidget {
+  const SolarAdvisorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Solar Advisor',
+      theme: AppTheme.lightTheme,
+      home: const AuthScreen(),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\config\supabase_config.dart ================
+
+class SupabaseConfig {
+  static const String projectUrl = 'https://rcufawpgzbuynlrukcif.supabase.co';
+  static const String publishableKey =
+      'sb_publishable_8PCFyPw_ClWQ_4wQW4z3ew_Hw85dcJq';
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\database\hive_database.dart ================
+
+import 'package:hive_ce/hive_ce.dart';
+
+class HiveDatabase {
+  static const String savedPlansBoxName = 'savedPlans';
+
+  Box get _box {
+    return Hive.box(savedPlansBoxName);
+  }
+
+  Future<void> addSavedPlan(Map<String, String> plan) async {
+    await _box.add(plan);
+  }
+
+  List<Map<String, String>> getSavedPlans() {
+    final List<Map<String, String>> plans = [];
+
+    for (final item in _box.values) {
+      plans.add(Map<String, String>.from(item as Map));
+    }
+
+    return plans;
+  }
+
+  Future<void> deleteSavedPlan(int index) async {
+    await _box.deleteAt(index);
+  }
+
+  Future<void> clearAllPlans() async {
+    await _box.clear();
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\database\supabase_database.dart ================
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class SupabaseDatabase {
+  final SupabaseClient _client = Supabase.instance.client;
+
+  User? get currentUser {
+    return _client.auth.currentUser;
+  }
+
+  String? get currentUserId {
+    return currentUser?.id;
+  }
+
+  String? get currentUserEmail {
+    return currentUser?.email;
+  }
+
+  Future<void> signOut() async {
+    await _client.auth.signOut();
+  }
+
+  Map<String, dynamic>? getUserProfile() {
+    final user = currentUser;
+
+    if (user == null) {
+      return null;
+    }
+
+    return {
+      'id': user.id,
+      'email': user.email ?? '',
+      'name': user.userMetadata?['full_name']?.toString() ?? '',
+    };
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\models\appliance_model.dart ================
+
+class ApplianceModel {
+  final String id;
+  final String name;
+  final String category;
+  final int quantity;
+  final double wattage;
+  final double hours;
+
+  ApplianceModel({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.quantity,
+    required this.wattage,
+    required this.hours,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'quantity': quantity,
+      'wattage': wattage,
+      'hours': hours,
+    };
+  }
+
+  factory ApplianceModel.fromMap(Map<String, dynamic> map) {
+    return ApplianceModel(
+      id: map['id'].toString(),
+      name: map['name'] ?? '',
+      category: map['category'] ?? '',
+      quantity: (map['quantity'] as num).toInt(),
+      wattage: (map['wattage'] as num).toDouble(),
+      hours: (map['hours'] as num).toDouble(),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\models\solar_plan_model.dart ================
+
+import 'appliance_model.dart';
+
+class SolarPlanModel {
+  final String id;
+  final String userId;
+  final List<ApplianceModel> appliances;
+  final double totalLoad;
+  final double dailyUnits;
+  final double solarCapacity;
+  final int panelCount;
+  final DateTime createdAt;
+
+  SolarPlanModel({
+    required this.id,
+    required this.userId,
+    required this.appliances,
+    required this.totalLoad,
+    required this.dailyUnits,
+    required this.solarCapacity,
+    required this.panelCount,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'user_id': userId,
+      'appliances': appliances.map((item) => item.toMap()).toList(),
+      'total_load': totalLoad,
+      'daily_units': dailyUnits,
+      'solar_capacity': solarCapacity,
+      'panel_count': panelCount,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  factory SolarPlanModel.fromMap(Map<String, dynamic> map) {
+    return SolarPlanModel(
+      id: map['id'].toString(),
+      userId: map['user_id']?.toString() ?? '',
+      appliances: (map['appliances'] as List? ?? [])
+          .map(
+            (item) => ApplianceModel.fromMap(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
+      totalLoad: (map['total_load'] as num).toDouble(),
+      dailyUnits: (map['daily_units'] as num).toDouble(),
+      solarCapacity: (map['solar_capacity'] as num).toDouble(),
+      panelCount: (map['panel_count'] as num).toInt(),
+      createdAt: DateTime.parse(map['created_at']),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\models\user_model.dart ================
+
+class UserModel {
+  final String id;
+  final String name;
+  final String email;
+
+  UserModel({required this.id, required this.name, required this.email});
+
+  Map<String, dynamic> toMap() {
+    return {'id': id, 'name': name, 'email': email};
+  }
+
+  factory UserModel.fromMap(Map<String, dynamic> map) {
+    return UserModel(
+      id: map['id']?.toString() ?? '',
+      name: map['name'] ?? '',
+      email: map['email'] ?? '',
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\providers\user_provider.dart ================
+
+import 'package:flutter/foundation.dart';
+
+class UserProvider extends ChangeNotifier {
+  String userName;
+  String userEmail;
+
+  List<Map<String, dynamic>> selectedAppliances = [];
+
+  double solarSystemSize = 0;
+
+  Map<String, String>? selectedProduct;
+
+  List<Map<String, String>> selectedCompareProducts = [];
+
+  List<Map<String, String>> savedPlans = [];
+
+  UserProvider({this.userName = '', this.userEmail = ''});
+
+  void setUserName(String name) {
+    userName = name;
+    notifyListeners();
+  }
+
+  void setUserEmail(String email) {
+    userEmail = email;
+    notifyListeners();
+  }
+
+  void updateAppliances(List<Map<String, dynamic>> appliances) {
+    selectedAppliances = List<Map<String, dynamic>>.from(appliances);
+    notifyListeners();
+  }
+
+  void setSolarSystemSize(double size) {
+    solarSystemSize = size;
+    notifyListeners();
+  }
+
+  void setSelectedProduct(Map<String, String>? product) {
+    selectedProduct = product == null
+        ? null
+        : Map<String, String>.from(product);
+    notifyListeners();
+  }
+
+  void setCompareProducts(
+    Map<String, String> first,
+    Map<String, String> second,
+  ) {
+    selectedCompareProducts = [
+      Map<String, String>.from(first),
+      Map<String, String>.from(second),
+    ];
+    notifyListeners();
+  }
+
+  void updateSavedPlans(List<Map<String, String>> plans) {
+    savedPlans = plans.map((plan) => Map<String, String>.from(plan)).toList();
+    notifyListeners();
+  }
+
+  void addSavedPlan(Map<String, String> plan) {
+    savedPlans.add(Map<String, String>.from(plan));
+    notifyListeners();
+  }
+
+  void removeSavedPlan(int index) {
+    savedPlans.removeAt(index);
+    notifyListeners();
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\auth_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+
+import 'home_screen.dart';
+
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({super.key});
+
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _formKey = GlobalKey<FormState>();
+
+  final nameController = TextEditingController();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  bool isLogin = true;
+  bool hidePassword = true;
+  bool isLoading = false;
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> submitForm() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      final supabase = Supabase.instance.client;
+
+      if (isLogin) {
+        final response = await supabase.auth.signInWithPassword(
+          email: emailController.text.trim(),
+          password: passwordController.text,
+        );
+
+        final user = response.user;
+        final email = user?.email ?? emailController.text.trim();
+        final name =
+            user?.userMetadata?['full_name']?.toString() ??
+            (email.contains('@') ? email.split('@')[0] : '');
+
+        if (!mounted) return;
+
+        context.read<UserProvider>().setUserName(name);
+        context.read<UserProvider>().setUserEmail(email);
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const HomeScreen()),
+        );
+      } else {
+        final response = await supabase.auth.signUp(
+          email: emailController.text.trim(),
+          password: passwordController.text,
+          data: {'full_name': nameController.text.trim()},
+        );
+
+        if (!mounted) return;
+
+        if (response.session != null) {
+          final user = response.user;
+          final email = user?.email ?? '';
+          final name = nameController.text.trim();
+
+          context.read<UserProvider>().setUserName(name);
+          context.read<UserProvider>().setUserEmail(email);
+
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const HomeScreen()),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Account created! Please verify your email, then login.',
+              ),
+            ),
+          );
+
+          setState(() {
+            isLogin = true;
+            passwordController.clear();
+          });
+        }
+      }
+    } on AuthException catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message), backgroundColor: Colors.red),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Something went wrong: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F8F5),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(Icons.solar_power, size: 75, color: Colors.green),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Solar Advisor',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isLogin
+                        ? 'Welcome Back! Login to continue.'
+                        : 'Create your account to get started.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.grey),
+                  ),
+                  const SizedBox(height: 35),
+
+                  if (!isLogin) ...[
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name',
+                        prefixIcon: Icon(Icons.person),
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter your name';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  TextFormField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email Address',
+                      prefixIcon: Icon(Icons.email),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      if (value == null ||
+                          !value.contains('@') ||
+                          !value.contains('.')) {
+                        return 'Please enter a valid email';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  TextFormField(
+                    controller: passwordController,
+                    obscureText: hidePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          hidePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            hidePassword = !hidePassword;
+                          });
+                        },
+                      ),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.length < 6) {
+                        return 'Password must be at least 6 characters';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 25),
+
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                      onPressed: isLoading ? null : submitForm,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: isLoading
+                          ? const SizedBox(
+                              height: 22,
+                              width: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : Text(
+                              isLogin ? 'Login' : 'Create Account',
+                              style: const TextStyle(fontSize: 17),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  TextButton(
+                    onPressed: isLoading
+                        ? null
+                        : () {
+                            setState(() {
+                              isLogin = !isLogin;
+                              passwordController.clear();
+                              nameController.clear();
+                            });
+                          },
+                    child: Text(
+                      isLogin
+                          ? "Don't have an account? Sign Up"
+                          : 'Already have an account? Login',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\compare_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+
+class CompareScreen extends StatefulWidget {
+  const CompareScreen({super.key});
+
+  @override
+  State<CompareScreen> createState() => _CompareScreenState();
+}
+
+class _CompareScreenState extends State<CompareScreen> {
+  final List<Map<String, String>> products = [
+    {
+      'name': 'LONGi Solar Panel',
+      'category': 'Panel',
+      'brand': 'LONGi',
+      'capacity': '550 W',
+      'price': 'Price to be updated',
+    },
+    {
+      'name': 'Jinko Solar Panel',
+      'category': 'Panel',
+      'brand': 'Jinko Solar',
+      'capacity': '550 W',
+      'price': 'Price to be updated',
+    },
+    {
+      'name': 'Growatt Inverter',
+      'category': 'Inverter',
+      'brand': 'Growatt',
+      'capacity': '5 kW',
+      'price': 'Price to be updated',
+    },
+    {
+      'name': 'Huawei Inverter',
+      'category': 'Inverter',
+      'brand': 'Huawei',
+      'capacity': '5 kW',
+      'price': 'Price to be updated',
+    },
+    {
+      'name': 'Pylontech Battery',
+      'category': 'Battery',
+      'brand': 'Pylontech',
+      'capacity': '5 kWh',
+      'price': 'Price to be updated',
+    },
+    {
+      'name': 'Dyness Battery',
+      'category': 'Battery',
+      'brand': 'Dyness',
+      'capacity': '5 kWh',
+      'price': 'Price to be updated',
+    },
+  ];
+
+  String firstProductName = 'LONGi Solar Panel';
+  String secondProductName = 'Jinko Solar Panel';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        saveComparison();
+      }
+    });
+  }
+
+  Map<String, String> get firstProduct {
+    return products.firstWhere(
+      (product) => product['name'] == firstProductName,
+    );
+  }
+
+  Map<String, String> get secondProduct {
+    return products.firstWhere(
+      (product) => product['name'] == secondProductName,
+    );
+  }
+
+  void saveComparison() {
+    context.read<UserProvider>().setCompareProducts(
+      firstProduct,
+      secondProduct,
+    );
+  }
+
+  Widget comparisonRow(String title, String first, String second) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          Expanded(flex: 2, child: Text(first, textAlign: TextAlign.center)),
+          Expanded(flex: 2, child: Text(second, textAlign: TextAlign.center)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Compare Products'), centerTitle: true),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Select Products to Compare',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 18),
+            const Text('First Product'),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: firstProductName,
+              isExpanded: true,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: products.map((product) {
+                return DropdownMenuItem<String>(
+                  value: product['name'],
+                  child: Text(product['name']!),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() {
+                    firstProductName = value;
+                  });
+                  saveComparison();
+                }
+              },
+            ),
+            const SizedBox(height: 18),
+            const Text('Second Product'),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: secondProductName,
+              isExpanded: true,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: products.map((product) {
+                return DropdownMenuItem<String>(
+                  value: product['name'],
+                  child: Text(product['name']!),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() {
+                    secondProductName = value;
+                  });
+                  saveComparison();
+                }
+              },
+            ),
+            const SizedBox(height: 28),
+            const Text(
+              'Comparison Results',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 15),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    comparisonRow('Specification', 'Product 1', 'Product 2'),
+                    const Divider(),
+                    comparisonRow(
+                      'Name',
+                      firstProduct['name']!,
+                      secondProduct['name']!,
+                    ),
+                    const Divider(),
+                    comparisonRow(
+                      'Category',
+                      firstProduct['category']!,
+                      secondProduct['category']!,
+                    ),
+                    const Divider(),
+                    comparisonRow(
+                      'Brand',
+                      firstProduct['brand']!,
+                      secondProduct['brand']!,
+                    ),
+                    const Divider(),
+                    comparisonRow(
+                      'Capacity',
+                      firstProduct['capacity']!,
+                      secondProduct['capacity']!,
+                    ),
+                    const Divider(),
+                    comparisonRow(
+                      'Price',
+                      firstProduct['price']!,
+                      secondProduct['price']!,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Note: Product specifications and prices are sample catalogue data. Verify actual model specifications and market prices before making a purchase.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\cost_estimation_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+class CostEstimationScreen extends StatefulWidget {
+  const CostEstimationScreen({super.key});
+
+  @override
+  State<CostEstimationScreen> createState() => _CostEstimationScreenState();
+}
+
+class _CostEstimationScreenState extends State<CostEstimationScreen> {
+  final TextEditingController panelController = TextEditingController(
+    text: '0',
+  );
+
+  final TextEditingController inverterController = TextEditingController(
+    text: '0',
+  );
+
+  final TextEditingController batteryController = TextEditingController(
+    text: '0',
+  );
+
+  final TextEditingController accessoriesController = TextEditingController(
+    text: '0',
+  );
+
+  final TextEditingController installationController = TextEditingController(
+    text: '0',
+  );
+
+  double totalCost = 0;
+
+  double getAmount(TextEditingController controller) {
+    return double.tryParse(controller.text) ?? 0;
+  }
+
+  void calculateCost() {
+    final panel = getAmount(panelController);
+    final inverter = getAmount(inverterController);
+    final battery = getAmount(batteryController);
+    final accessories = getAmount(accessoriesController);
+    final installation = getAmount(installationController);
+
+    if ([
+      panel,
+      inverter,
+      battery,
+      accessories,
+      installation,
+    ].any((amount) => amount < 0)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Cost cannot be negative.')));
+      return;
+    }
+
+    setState(() {
+      totalCost = panel + inverter + battery + accessories + installation;
+    });
+  }
+
+  Widget costField(String title, TextEditingController controller) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: TextField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: title,
+          prefixText: 'Rs. ',
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    panelController.dispose();
+    inverterController.dispose();
+    batteryController.dispose();
+    accessoriesController.dispose();
+    installationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Cost Estimation'), centerTitle: true),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter Solar System Costs',
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text('Enter estimated prices in Pakistani Rupees (PKR).'),
+            const SizedBox(height: 22),
+
+            costField('Solar Panels Cost', panelController),
+            costField('Inverter Cost', inverterController),
+            costField('Battery Cost', batteryController),
+            costField('Accessories Cost', accessoriesController),
+            costField('Installation Charges', installationController),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: calculateCost,
+                child: const Text('Calculate Total Cost'),
+              ),
+            ),
+
+            const SizedBox(height: 25),
+
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const Text(
+                      'Total Estimated Cost',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Rs. ${totalCost.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 25,
+                        color: Colors.green,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'This is an estimate based on the prices you enter.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\home_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'products_screen.dart';
+import 'solar_calculator_screen.dart';
+import 'compare_screen.dart';
+import 'cost_estimation_screen.dart';
+import 'saved_plans_screen.dart';
+import 'profile_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int selectedIndex = 0;
+
+  static const Color primaryGreen = Color(0xFF087F5B);
+  static const Color darkGreen = Color(0xFF064E3B);
+  static const Color gold = Color(0xFFF4B942);
+  static const Color backgroundColor = Color(0xFFF4F8F5);
+
+  void openScreen(Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (context) => screen));
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget buildStatCard(IconData icon, String title, String value, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: const Color(0xFFE3ECE6)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: color, size: 21),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: darkGreen,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildServiceCard(
+    IconData icon,
+    String title,
+    String subtitle,
+    Color color,
+    VoidCallback onTap,
+  ) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: const Color(0xFFE3ECE6)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 25),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: darkGreen,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildSectionTitle(String title, String subtitle) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: darkGreen,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+      ],
+    );
+  }
+
+  Widget buildBenefit(IconData icon, String title, String description) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE5F3EB),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: primaryGreen, size: 20),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: darkGreen,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                description,
+                style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+
+    final userName =
+        user?.userMetadata?['full_name']?.toString() ??
+        user?.email?.split('@').first ??
+        'User';
+
+    return Scaffold(
+      backgroundColor: backgroundColor,
+
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        titleSpacing: 15,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE5F3EB),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.solar_power,
+                color: primaryGreen,
+                size: 23,
+              ),
+            ),
+            const SizedBox(width: 9),
+            const Text(
+              'Solar Advisor',
+              style: TextStyle(
+                color: darkGreen,
+                fontWeight: FontWeight.bold,
+                fontSize: 17,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: () {
+              showMessage('Notifications coming soon!');
+            },
+            icon: const Icon(Icons.notifications_none, color: darkGreen),
+          ),
+          const SizedBox(width: 5),
+        ],
+      ),
+
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Hello, $userName!',
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.bold,
+                  color: darkGreen,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Make smarter decisions for your solar energy needs.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              ),
+
+              const SizedBox(height: 18),
+
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [primaryGreen, darkGreen],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      right: 0,
+                      top: 5,
+                      child: Icon(
+                        Icons.wb_sunny,
+                        color: Colors.white.withValues(alpha: 0.13),
+                        size: 85,
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'SMART SOLAR SOLUTIONS',
+                            style: TextStyle(
+                              color: gold,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 13),
+                        const Text(
+                          'Power Your Home\nWith Solar Energy',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            height: 1.3,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        const Text(
+                          'Calculate your energy needs and find the right solar solution.',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            openScreen(const CalculatorScreen());
+                          },
+                          icon: const Icon(Icons.arrow_forward, size: 15),
+                          label: const Text('Calculate Now'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: gold,
+                            foregroundColor: darkGreen,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 11,
+                            ),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 22),
+
+              buildSectionTitle(
+                'Your Solar Overview',
+                'Explore your solar planning tools',
+              ),
+
+              const SizedBox(height: 10),
+
+              Row(
+                children: [
+                  buildStatCard(
+                    Icons.calculate_outlined,
+                    'Solar Calculator',
+                    'Ready',
+                    primaryGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  buildStatCard(
+                    Icons.inventory_2_outlined,
+                    'Products',
+                    'Explore',
+                    gold,
+                  ),
+                  const SizedBox(width: 8),
+                  buildStatCard(
+                    Icons.bookmark_outline,
+                    'Saved Plans',
+                    'Manage',
+                    primaryGreen,
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 23),
+
+              buildSectionTitle(
+                'Explore Services',
+                'Everything you need in one place',
+              ),
+
+              const SizedBox(height: 11),
+
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: 9,
+                mainAxisSpacing: 9,
+                childAspectRatio: MediaQuery.of(context).size.width > 900
+                    ? 3.0
+                    : 1.35,
+                children: [
+                  buildServiceCard(
+                    Icons.calculate_outlined,
+                    'Solar Calculator',
+                    'Calculate energy',
+                    primaryGreen,
+                    () => openScreen(const CalculatorScreen()),
+                  ),
+                  buildServiceCard(
+                    Icons.solar_power,
+                    'Solar Products',
+                    'Explore panels',
+                    const Color(0xFFD99A20),
+                    () => openScreen(const ProductsScreen()),
+                  ),
+                  buildServiceCard(
+                    Icons.compare_arrows,
+                    'Compare Products',
+                    'Compare items',
+                    const Color(0xFF3985B5),
+                    () => openScreen(const CompareScreen()),
+                  ),
+                  buildServiceCard(
+                    Icons.currency_rupee,
+                    'Cost Estimation',
+                    'Estimate cost',
+                    const Color(0xFF8B68B5),
+                    () => openScreen(const CostEstimationScreen()),
+                  ),
+                  buildServiceCard(
+                    Icons.bookmark_outline,
+                    'Saved Plans',
+                    'View saved plans',
+                    primaryGreen,
+                    () => openScreen(const SavedPlansScreen()),
+                  ),
+                  buildServiceCard(
+                    Icons.person_outline,
+                    'My Profile',
+                    'Manage account',
+                    const Color(0xFF3985B5),
+                    () => openScreen(const ProfileScreen()),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 23),
+            ],
+          ),
+        ),
+      ),
+
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: selectedIndex,
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.white,
+        selectedItemColor: primaryGreen,
+        unselectedItemColor: Colors.grey,
+        selectedFontSize: 12,
+        unselectedFontSize: 11,
+        elevation: 10,
+        onTap: (index) {
+          setState(() {
+            selectedIndex = index;
+          });
+
+          if (index == 0) {
+            return;
+          } else if (index == 1) {
+            openScreen(const ProductsScreen());
+          } else if (index == 2) {
+            openScreen(const SavedPlansScreen());
+          } else if (index == 3) {
+            openScreen(const ProfileScreen());
+          }
+        },
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_outlined),
+            activeIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.shopping_bag_outlined),
+            activeIcon: Icon(Icons.shopping_bag),
+            label: 'Products',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.bookmark_border),
+            activeIcon: Icon(Icons.bookmark),
+            label: 'Saved',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            activeIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\products_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+import 'product_details_screen.dart';
+
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+
+class ProductsScreen extends StatefulWidget {
+  const ProductsScreen({super.key});
+
+  @override
+  State<ProductsScreen> createState() => _ProductsScreenState();
+}
+
+class _ProductsScreenState extends State<ProductsScreen> {
+  String selectedCategory = 'All';
+
+  final List<Map<String, String>> products = [
+    {
+      'name': 'LONGi Solar Panel',
+      'category': 'Panels',
+      'brand': 'LONGi',
+      'capacity': '550 W',
+      'price': 'Price to be updated',
+      'description': 'High-capacity solar panel for residential systems.',
+    },
+    {
+      'name': 'Jinko Solar Panel',
+      'category': 'Panels',
+      'brand': 'Jinko Solar',
+      'capacity': '550 W',
+      'price': 'Price to be updated',
+      'description': 'Solar panel option for home installations.',
+    },
+    {
+      'name': 'Growatt Inverter',
+      'category': 'Inverters',
+      'brand': 'Growatt',
+      'capacity': '5 kW',
+      'price': 'Price to be updated',
+      'description': 'Converts solar DC power into AC electricity.',
+    },
+    {
+      'name': 'Huawei Inverter',
+      'category': 'Inverters',
+      'brand': 'Huawei',
+      'capacity': '5 kW',
+      'price': 'Price to be updated',
+      'description': 'Residential solar inverter option.',
+    },
+    {
+      'name': 'Pylontech Battery',
+      'category': 'Batteries',
+      'brand': 'Pylontech',
+      'capacity': '5 kWh',
+      'price': 'Price to be updated',
+      'description': 'Battery storage option for backup power.',
+    },
+    {
+      'name': 'Dyness Battery',
+      'category': 'Batteries',
+      'brand': 'Dyness',
+      'capacity': '5 kWh',
+      'price': 'Price to be updated',
+      'description': 'Energy storage option for solar systems.',
+    },
+  ];
+
+  List<Map<String, String>> get filteredProducts {
+    if (selectedCategory == 'All') {
+      return products;
+    }
+
+    return products.where((product) {
+      return product['category'] == selectedCategory;
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Solar Products'), centerTitle: true),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              'Explore Solar Products',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 8,
+              children: ['All', 'Panels', 'Inverters', 'Batteries'].map((
+                category,
+              ) {
+                return ChoiceChip(
+                  label: Text(category),
+                  selected: selectedCategory == category,
+                  selectedColor: Colors.green.shade200,
+                  onSelected: (selected) {
+                    setState(() {
+                      selectedCategory = category;
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: filteredProducts.length,
+              itemBuilder: (context, index) {
+                final product = filteredProducts[index];
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      context.read<UserProvider>().setSelectedProduct(product);
+
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              ProductDetailsScreen(product: product),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            product['category']!,
+                            style: const TextStyle(
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            product['name']!,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text('Brand: ${product['brand']}'),
+                          Text('Capacity: ${product['capacity']}'),
+                          Text('Estimated Price: ${product['price']}'),
+                          const SizedBox(height: 8),
+                          Text(product['description']!),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Tap to view details',
+                            style: TextStyle(
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\product_details_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+class ProductDetailsScreen extends StatelessWidget {
+  final Map<String, String> product;
+
+  const ProductDetailsScreen({super.key, required this.product});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Product Details'), centerTitle: true),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 180,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(
+                Icons.solar_power,
+                size: 90,
+                color: Colors.green.shade700,
+              ),
+            ),
+
+            const SizedBox(height: 24),
+
+            Text(
+              product['category'] ?? 'Solar Product',
+              style: TextStyle(
+                color: Colors.green.shade700,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            Text(
+              product['name'] ?? 'Product Name',
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 20),
+
+            const Text(
+              'Product Specifications',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 12),
+
+            detailRow('Brand', product['brand'] ?? 'Not available'),
+            detailRow('Capacity', product['capacity'] ?? 'Not available'),
+            detailRow('Price', product['price'] ?? 'Not available'),
+
+            const SizedBox(height: 20),
+
+            const Text(
+              'Description',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 8),
+
+            Text(
+              product['description'] ?? 'No description available.',
+              style: const TextStyle(fontSize: 15),
+            ),
+
+            const SizedBox(height: 25),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Product saved feature coming soon!'),
+                    ),
+                  );
+                },
+                child: const Text('Save Product'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget detailRow(String title, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Flexible(child: Text(value, textAlign: TextAlign.end)),
+        ],
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\profile_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../database/supabase_database.dart';
+import '../providers/user_provider.dart';
+import 'auth_screen.dart';
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  Future<void> confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Logout'),
+          content: const Text('Are you sure you want to logout?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Logout'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      await SupabaseDatabase().signOut();
+
+      if (!context.mounted) return;
+
+      context.read<UserProvider>().setUserName('');
+      context.read<UserProvider>().setUserEmail('');
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const AuthScreen()),
+        (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message), backgroundColor: Colors.red),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Logout failed: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<UserProvider>();
+
+    final profile = SupabaseDatabase().getUserProfile();
+    final email = provider.userEmail.isNotEmpty
+        ? provider.userEmail
+        : profile?['email'] ?? 'No email available';
+
+    final fullName = provider.userName.isNotEmpty
+        ? provider.userName
+        : (profile?['name']?.toString().isNotEmpty == true
+              ? profile!['name'].toString()
+              : (email.contains('@') ? email.split('@')[0] : 'Solar User'));
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F8F5),
+      appBar: AppBar(
+        title: const Text(
+          'My Profile',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF064E3B),
+        elevation: 0,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            const SizedBox(height: 15),
+            const CircleAvatar(
+              radius: 48,
+              backgroundColor: Color(0xFFE2F3E9),
+              child: Icon(Icons.person, size: 55, color: Color(0xFF087F5B)),
+            ),
+            const SizedBox(height: 15),
+            Text(
+              fullName,
+              style: const TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF064E3B),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              email,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 30),
+            Card(
+              color: Colors.white,
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(
+                      Icons.person_outline,
+                      color: Color(0xFF087F5B),
+                    ),
+                    title: const Text('Personal Information'),
+                    subtitle: const Text('View your account details'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: const Text('Personal Information'),
+                          content: Text('Name: $fullName\n\nEmail: $email'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: const Text('Close'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.settings,
+                      color: Color(0xFF087F5B),
+                    ),
+                    title: const Text('Account Settings'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Account Settings coming soon!'),
+                        ),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.help_outline,
+                      color: Color(0xFF087F5B),
+                    ),
+                    title: const Text('Help and Support'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Help and Support coming soon!'),
+                        ),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.info_outline,
+                      color: Color(0xFF087F5B),
+                    ),
+                    title: const Text('About Solar Advisor'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () {
+                      showAboutDialog(
+                        context: context,
+                        applicationName: 'Solar Advisor',
+                        applicationVersion: '1.0.0',
+                        applicationLegalese:
+                            'Solar energy estimation application.',
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => confirmLogout(context),
+                icon: const Icon(Icons.logout),
+                label: const Text(
+                  'Logout',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade600,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\saved_plans_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../database/hive_database.dart';
+import '../providers/user_provider.dart';
+
+class SavedPlansScreen extends StatefulWidget {
+  const SavedPlansScreen({super.key});
+
+  @override
+  State<SavedPlansScreen> createState() => _SavedPlansScreenState();
+}
+
+class _SavedPlansScreenState extends State<SavedPlansScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        loadPlans();
+      }
+    });
+  }
+
+  void loadPlans() {
+    context.read<UserProvider>().updateSavedPlans(
+      HiveDatabase().getSavedPlans(),
+    );
+  }
+
+  Future<void> addPlan() async {
+    final nameController = TextEditingController();
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Save Solar Plan'),
+          content: TextField(
+            controller: nameController,
+            decoration: const InputDecoration(
+              labelText: 'Enter plan name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+                if (name.isEmpty) return;
+
+                final plan = <String, String>{
+                  'name': name,
+                  'dailyUnits': '10',
+                  'monthlyUnits': '300',
+                  'capacity': '3 kW',
+                  'panels': '6',
+                };
+
+                await HiveDatabase().addSavedPlan(plan);
+
+                if (!mounted) return;
+
+                loadPlans();
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Plan saved successfully!')),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+  }
+
+  Future<void> deletePlan(int index) async {
+    await HiveDatabase().deleteSavedPlan(index);
+    if (!mounted) return;
+
+    loadPlans();
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Plan deleted successfully!')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final savedPlans = context.watch<UserProvider>().savedPlans;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Saved Solar Plans'), centerTitle: true),
+      floatingActionButton: FloatingActionButton(
+        onPressed: addPlan,
+        backgroundColor: Colors.green,
+        child: const Icon(Icons.add),
+      ),
+      body: savedPlans.isEmpty
+          ? const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.bookmark_border, size: 70, color: Colors.grey),
+                  SizedBox(height: 15),
+                  Text(
+                    'No Saved Plans Yet',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 8),
+                  Text('Press + to add your first plan.'),
+                ],
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: savedPlans.length,
+              itemBuilder: (context, index) {
+                final plan = savedPlans[index];
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.solar_power,
+                              color: Colors.green,
+                              size: 30,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                plan['name']!,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => deletePlan(index),
+                              icon: const Icon(Icons.delete, color: Colors.red),
+                            ),
+                          ],
+                        ),
+                        const Divider(),
+                        Text('Daily Units: ${plan['dailyUnits']} kWh'),
+                        Text('Monthly Units: ${plan['monthlyUnits']} kWh'),
+                        Text('Solar Capacity: ${plan['capacity']}'),
+                        Text('Panel Count: ${plan['panels']}'),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\screens\solar_calculator_screen.dart ================
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+import '../services/solar_calculator_service.dart';
+
+class ApplianceTemplate {
+  final String id;
+  final String name;
+  final String category;
+  final int wattage;
+  final double hours;
+  final IconData icon;
+
+  const ApplianceTemplate({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.wattage,
+    required this.hours,
+    required this.icon,
+  });
+}
+
+class ApplianceEntry {
+  final String id;
+  final String category;
+  final IconData icon;
+  final bool isCustom;
+
+  final TextEditingController nameController;
+  final TextEditingController quantityController;
+  final TextEditingController wattageController;
+  final TextEditingController hoursController;
+
+  ApplianceEntry({
+    required this.id,
+    required this.category,
+    required this.icon,
+    this.isCustom = false,
+    String name = '',
+    String quantity = '1',
+    String wattage = '',
+    String hours = '',
+  }) : nameController = TextEditingController(text: name),
+       quantityController = TextEditingController(text: quantity),
+       wattageController = TextEditingController(text: wattage),
+       hoursController = TextEditingController(text: hours);
+
+  void dispose() {
+    nameController.dispose();
+    quantityController.dispose();
+    wattageController.dispose();
+    hoursController.dispose();
+  }
+}
+
+class CalculatorScreen extends StatefulWidget {
+  const CalculatorScreen({super.key});
+
+  @override
+  State<CalculatorScreen> createState() => _CalculatorScreenState();
+}
+
+class _CalculatorScreenState extends State<CalculatorScreen> {
+  static const Color primaryGreen = Color(0xFF087F5B);
+  static const Color darkGreen = Color(0xFF064E3B);
+  static const Color backgroundColor = Color(0xFFF4F8F5);
+
+  final List<ApplianceEntry> appliances = [];
+
+  final nameController = TextEditingController();
+  final wattageController = TextEditingController();
+  final hoursController = TextEditingController();
+
+  String selectedCategory = 'All';
+  int selectedInputTab = 0;
+  SolarCalculationResult? result;
+  int customCounter = 0;
+
+  final List<ApplianceTemplate> predefinedAppliances = const [
+    ApplianceTemplate(
+      id: 'ceiling_fan',
+      name: 'Ceiling Fan',
+      category: 'Cooling',
+      wattage: 80,
+      hours: 8,
+      icon: Icons.toys,
+    ),
+    ApplianceTemplate(
+      id: 'pedestal_fan',
+      name: 'Pedestal Fan',
+      category: 'Cooling',
+      wattage: 100,
+      hours: 6,
+      icon: Icons.toys,
+    ),
+    ApplianceTemplate(
+      id: 'ac_1_ton',
+      name: 'AC 1 Ton',
+      category: 'Cooling',
+      wattage: 1200,
+      hours: 8,
+      icon: Icons.ac_unit,
+    ),
+    ApplianceTemplate(
+      id: 'ac_1_5_ton',
+      name: 'AC 1.5 Ton',
+      category: 'Cooling',
+      wattage: 1800,
+      hours: 8,
+      icon: Icons.ac_unit,
+    ),
+    ApplianceTemplate(
+      id: 'ac_2_ton',
+      name: 'AC 2 Ton',
+      category: 'Cooling',
+      wattage: 2400,
+      hours: 8,
+      icon: Icons.ac_unit,
+    ),
+    ApplianceTemplate(
+      id: 'air_cooler',
+      name: 'Air Cooler',
+      category: 'Cooling',
+      wattage: 200,
+      hours: 8,
+      icon: Icons.air,
+    ),
+    ApplianceTemplate(
+      id: 'refrigerator',
+      name: 'Refrigerator',
+      category: 'Kitchen',
+      wattage: 200,
+      hours: 10,
+      icon: Icons.kitchen,
+    ),
+    ApplianceTemplate(
+      id: 'microwave',
+      name: 'Microwave',
+      category: 'Kitchen',
+      wattage: 1200,
+      hours: 0.5,
+      icon: Icons.microwave,
+    ),
+    ApplianceTemplate(
+      id: 'electric_kettle',
+      name: 'Electric Kettle',
+      category: 'Kitchen',
+      wattage: 1500,
+      hours: 0.5,
+      icon: Icons.coffee,
+    ),
+    ApplianceTemplate(
+      id: 'blender',
+      name: 'Blender',
+      category: 'Kitchen',
+      wattage: 500,
+      hours: 0.5,
+      icon: Icons.blender,
+    ),
+    ApplianceTemplate(
+      id: 'electric_oven',
+      name: 'Electric Oven',
+      category: 'Kitchen',
+      wattage: 2000,
+      hours: 1,
+      icon: Icons.kitchen,
+    ),
+    ApplianceTemplate(
+      id: 'coffee_maker',
+      name: 'Coffee Maker',
+      category: 'Kitchen',
+      wattage: 900,
+      hours: 0.5,
+      icon: Icons.coffee,
+    ),
+    ApplianceTemplate(
+      id: 'led_tv',
+      name: 'LED TV',
+      category: 'Electronics',
+      wattage: 100,
+      hours: 5,
+      icon: Icons.tv,
+    ),
+    ApplianceTemplate(
+      id: 'desktop_pc',
+      name: 'Desktop PC',
+      category: 'Electronics',
+      wattage: 250,
+      hours: 6,
+      icon: Icons.desktop_windows,
+    ),
+    ApplianceTemplate(
+      id: 'laptop',
+      name: 'Laptop',
+      category: 'Electronics',
+      wattage: 65,
+      hours: 6,
+      icon: Icons.laptop,
+    ),
+    ApplianceTemplate(
+      id: 'wifi_router',
+      name: 'Wi-Fi Router',
+      category: 'Electronics',
+      wattage: 15,
+      hours: 24,
+      icon: Icons.wifi,
+    ),
+    ApplianceTemplate(
+      id: 'printer',
+      name: 'Printer',
+      category: 'Electronics',
+      wattage: 50,
+      hours: 1,
+      icon: Icons.print,
+    ),
+    ApplianceTemplate(
+      id: 'led_bulb',
+      name: 'LED Bulb',
+      category: 'Household',
+      wattage: 12,
+      hours: 6,
+      icon: Icons.lightbulb,
+    ),
+    ApplianceTemplate(
+      id: 'tube_light',
+      name: 'Tube Light',
+      category: 'Household',
+      wattage: 20,
+      hours: 6,
+      icon: Icons.wb_incandescent,
+    ),
+    ApplianceTemplate(
+      id: 'washing_machine',
+      name: 'Washing Machine',
+      category: 'Household',
+      wattage: 500,
+      hours: 1,
+      icon: Icons.local_laundry_service,
+    ),
+    ApplianceTemplate(
+      id: 'electric_iron',
+      name: 'Electric Iron',
+      category: 'Household',
+      wattage: 1000,
+      hours: 0.5,
+      icon: Icons.electrical_services,
+    ),
+    ApplianceTemplate(
+      id: 'vacuum_cleaner',
+      name: 'Vacuum Cleaner',
+      category: 'Household',
+      wattage: 1000,
+      hours: 0.5,
+      icon: Icons.cleaning_services,
+    ),
+    ApplianceTemplate(
+      id: 'water_heater',
+      name: 'Water Heater',
+      category: 'Household',
+      wattage: 2000,
+      hours: 1,
+      icon: Icons.water,
+    ),
+    ApplianceTemplate(
+      id: 'water_pump',
+      name: 'Water Pump',
+      category: 'Water',
+      wattage: 750,
+      hours: 1,
+      icon: Icons.water_drop,
+    ),
+    ApplianceTemplate(
+      id: 'phone_charger',
+      name: 'Phone Charger',
+      category: 'Water',
+      wattage: 20,
+      hours: 3,
+      icon: Icons.charging_station,
+    ),
+  ];
+
+  List<String> get categories {
+    return ['All', 'Cooling', 'Kitchen', 'Electronics', 'Household', 'Water'];
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool isSelected(String id) {
+    return appliances.any((item) => item.id == id);
+  }
+
+  void toggleAppliance(ApplianceTemplate template) {
+    final existingIndex = appliances.indexWhere(
+      (item) => item.id == template.id,
+    );
+
+    setState(() {
+      if (existingIndex >= 0) {
+        appliances[existingIndex].dispose();
+        appliances.removeAt(existingIndex);
+      } else {
+        appliances.add(
+          ApplianceEntry(
+            id: template.id,
+            category: template.category,
+            icon: template.icon,
+            name: template.name,
+            wattage: template.wattage.toString(),
+            hours: template.hours.toString(),
+          ),
+        );
+      }
+
+      updateCalculationValue();
+    });
+  }
+
+  void addCustomAppliance() {
+    String name = nameController.text.trim();
+    double? wattage = double.tryParse(wattageController.text);
+    double? hours = double.tryParse(hoursController.text);
+
+    if (name.isEmpty ||
+        wattage == null ||
+        hours == null ||
+        wattage <= 0 ||
+        hours <= 0 ||
+        hours > 24) {
+      showMessage('Enter a valid name, wattage and daily hours (maximum 24).');
+      return;
+    }
+
+    setState(() {
+      customCounter++;
+
+      appliances.add(
+        ApplianceEntry(
+          id: 'custom_$customCounter',
+          category: 'Custom',
+          icon: Icons.electrical_services,
+          isCustom: true,
+          name: name,
+          wattage: wattage.toString(),
+          hours: hours.toString(),
+        ),
+      );
+
+      nameController.clear();
+      wattageController.clear();
+      hoursController.clear();
+
+      updateCalculationValue();
+    });
+
+    showMessage('Custom appliance added successfully!');
+  }
+
+  void removeAppliance(int index) {
+    setState(() {
+      appliances[index].dispose();
+      appliances.removeAt(index);
+      updateCalculationValue();
+    });
+  }
+
+  SolarCalculationResult? getCalculation() {
+    if (appliances.isEmpty) return null;
+
+    List<ApplianceUsage> usageList = [];
+
+    for (int i = 0; i < appliances.length; i++) {
+      ApplianceEntry entry = appliances[i];
+
+      String name = entry.nameController.text.trim();
+
+      double? quantity = double.tryParse(entry.quantityController.text);
+
+      double? wattage = double.tryParse(entry.wattageController.text);
+
+      double? hours = double.tryParse(entry.hoursController.text);
+
+      if (name.isEmpty ||
+          quantity == null ||
+          wattage == null ||
+          hours == null ||
+          quantity <= 0 ||
+          wattage <= 0 ||
+          hours <= 0 ||
+          hours > 24) {
+        return null;
+      }
+
+      usageList.add(
+        ApplianceUsage(
+          name: name,
+          quantity: quantity,
+          wattage: wattage,
+          hours: hours,
+        ),
+      );
+    }
+
+    return SolarCalculatorService.calculate(usageList);
+  }
+
+  void updateCalculationValue() {
+    result = getCalculation();
+
+    final provider = context.read<UserProvider>();
+
+    final applianceData = appliances.map((entry) {
+      return {
+        'id': entry.id,
+        'name': entry.nameController.text,
+        'quantity': double.tryParse(entry.quantityController.text) ?? 0,
+        'wattage': double.tryParse(entry.wattageController.text) ?? 0,
+        'hours': double.tryParse(entry.hoursController.text) ?? 0,
+      };
+    }).toList();
+
+    provider.updateAppliances(applianceData);
+    provider.setSolarSystemSize(result?.solarCapacity ?? 0);
+  }
+
+  void updateCalculation() {
+    setState(() {
+      updateCalculationValue();
+    });
+  }
+
+  void calculateSolarRequirement() {
+    SolarCalculationResult? calculation = getCalculation();
+
+    if (calculation == null) {
+      showMessage(
+        'Please select an appliance and enter valid readings. Hours must be between 0 and 24.',
+      );
+      return;
+    }
+
+    setState(() {
+      result = calculation;
+    });
+
+    showMessage('Solar calculation completed!');
+  }
+
+  Widget sectionHeading(String title, String subtitle, IconData icon) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE2F3E9),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: primaryGreen, size: 23),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: darkGreen,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget buildCategoryFilters() {
+    return SizedBox(
+      height: 42,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          String category = categories[index];
+          bool selected = selectedCategory == category;
+
+          return ChoiceChip(
+            label: Text(category),
+            selected: selected,
+            onSelected: (value) {
+              setState(() {
+                selectedCategory = category;
+              });
+            },
+            selectedColor: primaryGreen,
+            backgroundColor: Colors.white,
+            labelStyle: TextStyle(
+              color: selected ? Colors.white : darkGreen,
+              fontWeight: FontWeight.w600,
+              fontSize: 11,
+            ),
+            side: BorderSide(
+              color: selected ? primaryGreen : Colors.grey.shade300,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget buildPredefinedGrid() {
+    List<ApplianceTemplate> filteredAppliances = selectedCategory == 'All'
+        ? predefinedAppliances
+        : predefinedAppliances
+              .where((item) => item.category == selectedCategory)
+              .toList();
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filteredAppliances.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 3.2,
+      ),
+      itemBuilder: (context, index) {
+        ApplianceTemplate template = filteredAppliances[index];
+        bool selected = isSelected(template.id);
+
+        return InkWell(
+          onTap: () => toggleAppliance(template),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFFE4F4EA) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? primaryGreen : const Color(0xFFE3EBE5),
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Stack(
+              children: [
+                Align(
+                  alignment: Alignment.topRight,
+                  child: Icon(
+                    selected ? Icons.check_circle : Icons.add_circle_outline,
+                    color: selected ? primaryGreen : Colors.grey.shade400,
+                    size: 18,
+                  ),
+                ),
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(template.icon, color: primaryGreen, size: 20),
+                      const SizedBox(height: 3),
+                      Text(
+                        template.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: darkGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${template.wattage} W � ${template.hours} hrs/day',
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 8,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget inputField({
+    required TextEditingController controller,
+    required String label,
+    bool numeric = false,
+    Function(String)? onChanged,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: numeric
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.text,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: const Color(0xFFFAFCFA),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: Color(0xFFE1EAE3)),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 11,
+          vertical: 13,
+        ),
+      ),
+    );
+  }
+
+  Widget buildSelectedApplianceCard(int index) {
+    ApplianceEntry entry = appliances[index];
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xFFE3EBE5)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2F3E9),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(entry.icon, color: primaryGreen, size: 22),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: entry.nameController,
+                  onChanged: (_) => updateCalculation(),
+                  decoration: const InputDecoration(
+                    labelText: 'Appliance Name',
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: darkGreen,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => removeAppliance(index),
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+              ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Row(
+            children: [
+              Expanded(
+                child: inputField(
+                  controller: entry.quantityController,
+                  label: 'Quantity',
+                  numeric: true,
+                  onChanged: (_) => updateCalculation(),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: inputField(
+                  controller: entry.wattageController,
+                  label: 'Watts',
+                  numeric: true,
+                  onChanged: (_) => updateCalculation(),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: inputField(
+                  controller: entry.hoursController,
+                  label: 'Hours/day',
+                  numeric: true,
+                  onChanged: (_) => updateCalculation(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              entry.isCustom
+                  ? 'Custom appliance'
+                  : 'Predefined appliance � Readings are editable',
+              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildManualEntry() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE3EBE5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          inputField(controller: nameController, label: 'Appliance Name'),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: inputField(
+                  controller: wattageController,
+                  label: 'Power (Watts)',
+                  numeric: true,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: inputField(
+                  controller: hoursController,
+                  label: 'Hours per day',
+                  numeric: true,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: addCustomAppliance,
+              icon: const Icon(Icons.add),
+              label: const Text('Add Custom Appliance'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryGreen,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildInputTabs() {
+    List<Widget> selectedCards = [];
+
+    for (int i = 0; i < appliances.length; i++) {
+      if (selectedInputTab == 0 && !appliances[i].isCustom) {
+        selectedCards.add(buildSelectedApplianceCard(i));
+      }
+
+      if (selectedInputTab == 1 && appliances[i].isCustom) {
+        selectedCards.add(buildSelectedApplianceCard(i));
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE5EFE8),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _buildInputTabButton(
+                  'Predefined Appliances',
+                  Icons.home_work_outlined,
+                  0,
+                ),
+              ),
+              Expanded(
+                child: _buildInputTabButton('Manual Entry', Icons.edit_note, 1),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        if (selectedInputTab == 0) ...[
+          sectionHeading(
+            'Choose Appliances',
+            'Select appliances commonly used in your home',
+            Icons.home_work_outlined,
+          ),
+          const SizedBox(height: 12),
+          buildCategoryFilters(),
+          const SizedBox(height: 12),
+          buildPredefinedGrid(),
+          const SizedBox(height: 22),
+          sectionHeading(
+            'Selected Appliances',
+            '${appliances.where((item) => !item.isCustom).length} predefined appliance(s) selected',
+            Icons.checklist,
+          ),
+        ],
+
+        if (selectedInputTab == 1) ...[
+          sectionHeading(
+            'Add Your Own Appliance',
+            'Enter details of an appliance not listed above',
+            Icons.add_circle_outline,
+          ),
+          const SizedBox(height: 12),
+          buildManualEntry(),
+          const SizedBox(height: 22),
+          sectionHeading(
+            'Your Custom Appliances',
+            '${appliances.where((item) => item.isCustom).length} custom appliance(s) added',
+            Icons.checklist,
+          ),
+        ],
+
+        const SizedBox(height: 12),
+
+        if (selectedCards.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE3EBE5)),
+            ),
+            child: Text(
+              selectedInputTab == 0
+                  ? 'Select appliances from the list above.'
+                  : 'No custom appliances added yet.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+          ),
+
+        ...selectedCards,
+      ],
+    );
+  }
+
+  Widget _buildInputTabButton(String title, IconData icon, int index) {
+    bool isActive = selectedInputTab == index;
+
+    return InkWell(
+      onTap: () {
+        setState(() {
+          selectedInputTab = index;
+        });
+      },
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 5),
+        decoration: BoxDecoration(
+          color: isActive ? primaryGreen : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 20, color: isActive ? Colors.white : darkGreen),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: isActive ? Colors.white : darkGreen,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildResultCard() {
+    if (result == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: const Color(0xFFE3EBE5)),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.analytics_outlined, color: primaryGreen, size: 35),
+            const SizedBox(height: 8),
+            const Text(
+              'Your Solar Estimate',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: darkGreen,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              'Select appliances and enter valid readings to see your live estimate.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFE5F5EB), Color(0xFFF5FBF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: const Color(0xFFCDE8D5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.analytics, color: primaryGreen, size: 23),
+              SizedBox(width: 9),
+              Text(
+                'Your Solar Estimate',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: darkGreen,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 17),
+          buildResultRow(
+            'Daily Consumption',
+            '${result!.dailyUnits.toStringAsFixed(2)} kWh',
+          ),
+          buildResultRow(
+            'Monthly Consumption',
+            '${result!.monthlyUnits.toStringAsFixed(2)} kWh',
+          ),
+          const Divider(height: 22),
+          buildResultRow(
+            'Required Solar Capacity',
+            '${result!.solarCapacity.toStringAsFixed(2)} kW',
+          ),
+          buildResultRow('550W Solar Panels', '${result!.panelCount} Panels'),
+          const SizedBox(height: 12),
+          Text(
+            'Live estimate updates when you change appliance readings. '
+            'Based on 4.5 peak sun hours and 80% system efficiency. '
+            'Actual requirements depend on location, roof conditions, '
+            'shading and equipment.',
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.grey.shade700,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildResultRow(String title, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(color: darkGreen, fontSize: 13),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(
+              color: darkGreen,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (int i = 0; i < appliances.length; i++) {
+      appliances[i].dispose();
+    }
+
+    nameController.dispose();
+    wattageController.dispose();
+    hoursController.dispose();
+
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: backgroundColor,
+      appBar: AppBar(
+        title: const Text(
+          'Solar Calculator',
+          style: TextStyle(color: darkGreen, fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: darkGreen,
+        elevation: 0,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: darkGreen,
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.solar_power, color: Colors.white, size: 32),
+                  SizedBox(height: 10),
+                  Text(
+                    'Calculate Your Solar Needs',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'Select your home appliances, edit their usage and discover your solar requirements.',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 25),
+            buildInputTabs(),
+
+            const SizedBox(height: 27),
+
+            sectionHeading(
+              '4. Your Solar Results',
+              'Your estimate updates as you edit valid readings',
+              Icons.analytics_outlined,
+            ),
+
+            const SizedBox(height: 14),
+
+            buildResultCard(),
+
+            const SizedBox(height: 18),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: calculateSolarRequirement,
+                icon: const Icon(Icons.calculate_outlined),
+                label: const Text(
+                  'Calculate Solar Requirement',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 25),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\services\hive_service.dart ================
+
+import 'package:hive_ce/hive_ce.dart';
+
+class HiveService {
+  static const String savedPlansBoxName = 'savedPlans';
+
+  static Box get savedPlansBox {
+    return Hive.box(savedPlansBoxName);
+  }
+
+  static Future<void> addSavedPlan(Map<String, String> plan) async {
+    await savedPlansBox.add(plan);
+  }
+
+  static List<Map<String, String>> getSavedPlans() {
+    return savedPlansBox.values.map((item) {
+      return Map<String, String>.from(item as Map);
+    }).toList();
+  }
+
+  static Future<void> deleteSavedPlan(int index) async {
+    await savedPlansBox.deleteAt(index);
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\services\solar_calculator_service.dart ================
+
+class ApplianceUsage {
+  final String name;
+  final double quantity;
+  final double wattage;
+  final double hours;
+
+  ApplianceUsage({
+    required this.name,
+    required this.quantity,
+    required this.wattage,
+    required this.hours,
+  });
+}
+
+class SolarCalculationResult {
+  final double dailyUnits;
+  final double monthlyUnits;
+  final double solarCapacity;
+  final int panelCount;
+
+  SolarCalculationResult({
+    required this.dailyUnits,
+    required this.monthlyUnits,
+    required this.solarCapacity,
+    required this.panelCount,
+  });
+}
+
+class SolarCalculatorService {
+  static SolarCalculationResult calculate(List<ApplianceUsage> appliances) {
+    double totalDailyWh = 0;
+
+    for (int i = 0; i < appliances.length; i++) {
+      double consumption =
+          appliances[i].quantity * appliances[i].wattage * appliances[i].hours;
+
+      totalDailyWh = totalDailyWh + consumption;
+    }
+
+    double dailyUnits = totalDailyWh / 1000;
+
+    double monthlyUnits = dailyUnits * 30;
+
+    // Assumptions: 4.5 peak sun hours and 80% system efficiency.
+    double solarCapacity = dailyUnits / (4.5 * 0.80);
+
+    // Assuming 550-watt solar panels.
+    int panelCount = (solarCapacity * 1000 / 550).ceil();
+
+    return SolarCalculationResult(
+      dailyUnits: dailyUnits,
+      monthlyUnits: monthlyUnits,
+      solarCapacity: solarCapacity,
+      panelCount: panelCount,
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\theme\app_theme.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+class AppTheme {
+  static ThemeData lightTheme = ThemeData(
+    useMaterial3: true,
+    primarySwatch: Colors.green,
+    scaffoldBackgroundColor: Colors.white,
+    colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.white,
+      foregroundColor: Colors.black,
+      elevation: 0,
+    ),
+  );
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\widgets\benefit_row.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+class BenefitRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String description;
+
+  const BenefitRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Colors.green, size: 27),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  description,
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================ FILE: C:\Users\My Computer\Videos\App Project\solar_advisor\lib\widgets\service_card.dart ================
+
+import 'package:material_ui/material_ui.dart';
+
+class ServiceCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final Color color;
+  final VoidCallback onTap;
+
+  const ServiceCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(15),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 32, color: color),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

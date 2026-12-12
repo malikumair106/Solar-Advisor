@@ -1,6 +1,9 @@
 ﻿import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../database/supabase_database.dart';
+import '../providers/user_provider.dart';
 import 'auth_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -34,25 +37,23 @@ class ProfileScreen extends StatelessWidget {
     if (confirmed != true) return;
 
     try {
-      await Supabase.instance.client.auth.signOut();
+      await SupabaseDatabase().signOut();
 
       if (!context.mounted) return;
 
+      context.read<UserProvider>().setUserName('');
+      context.read<UserProvider>().setUserEmail('');
+
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(
-          builder: (context) => const AuthScreen(),
-        ),
+        MaterialPageRoute(builder: (context) => const AuthScreen()),
         (route) => false,
       );
     } on AuthException catch (error) {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error.message), backgroundColor: Colors.red),
       );
     } catch (error) {
       if (!context.mounted) return;
@@ -66,15 +67,80 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
+
+  Future<void> editAccountName(
+    BuildContext context,
+    String currentName,
+  ) async {
+    final controller = TextEditingController(text: currentName);
+
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Edit Name'),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(
+              labelText: 'Full Name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final name = controller.text.trim();
+                if (name.isNotEmpty) {
+                  Navigator.pop(dialogContext, name);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (newName == null || !context.mounted) return;
+
+    try {
+      await SupabaseDatabase().updateUserName(newName);
+
+      if (!context.mounted) return;
+
+      context.read<UserProvider>().setUserName(newName);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Name updated successfully!')),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Update failed: $error')),
+      );
+    }
+  }
   @override
   Widget build(BuildContext context) {
-    final user = Supabase.instance.client.auth.currentUser;
+    final provider = context.watch<UserProvider>();
 
-    final email = user?.email ?? 'No email available';
+    final profile = SupabaseDatabase().getUserProfile();
+    final email = provider.userEmail.isNotEmpty
+        ? provider.userEmail
+        : profile?['email'] ?? 'No email available';
 
-    final fullName =
-        user?.userMetadata?['full_name']?.toString() ??
-        (email.contains('@') ? email.split('@')[0] : 'Solar User');
+    final fullName = provider.userName.isNotEmpty
+        ? provider.userName
+        : (profile?['name']?.toString().isNotEmpty == true
+              ? profile!['name'].toString()
+              : (email.contains('@') ? email.split('@')[0] : 'Solar User'));
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F8F5),
@@ -93,19 +159,12 @@ class ProfileScreen extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 15),
-
             const CircleAvatar(
               radius: 48,
               backgroundColor: Color(0xFFE2F3E9),
-              child: Icon(
-                Icons.person,
-                size: 55,
-                color: Color(0xFF087F5B),
-              ),
+              child: Icon(Icons.person, size: 55, color: Color(0xFF087F5B)),
             ),
-
             const SizedBox(height: 15),
-
             Text(
               fullName,
               style: const TextStyle(
@@ -114,19 +173,12 @@ class ProfileScreen extends StatelessWidget {
                 color: Color(0xFF064E3B),
               ),
             ),
-
             const SizedBox(height: 6),
-
             Text(
               email,
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey.shade600,
-              ),
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
             ),
-
             const SizedBox(height: 30),
-
             Card(
               color: Colors.white,
               elevation: 1,
@@ -142,21 +194,16 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     title: const Text('Personal Information'),
                     subtitle: const Text('View your account details'),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                     onTap: () {
                       showDialog(
                         context: context,
-                        builder: (context) => AlertDialog(
+                        builder: (dialogContext) => AlertDialog(
                           title: const Text('Personal Information'),
-                          content: Text(
-                            'Name: $fullName\n\nEmail: $email',
-                          ),
+                          content: Text('Name: $fullName\n\nEmail: $email'),
                           actions: [
                             TextButton(
-                              onPressed: () => Navigator.pop(context),
+                              onPressed: () => Navigator.pop(dialogContext),
                               child: const Text('Close'),
                             ),
                           ],
@@ -164,40 +211,24 @@ class ProfileScreen extends StatelessWidget {
                       );
                     },
                   ),
-
                   const Divider(height: 1),
-
                   ListTile(
                     leading: const Icon(
                       Icons.settings,
                       color: Color(0xFF087F5B),
                     ),
                     title: const Text('Account Settings'),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                    ),
-                    onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Account Settings coming soon!'),
-                        ),
-                      );
-                    },
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () => editAccountName(context, fullName),
                   ),
-
                   const Divider(height: 1),
-
                   ListTile(
                     leading: const Icon(
                       Icons.help_outline,
                       color: Color(0xFF087F5B),
                     ),
                     title: const Text('Help and Support'),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                     onTap: () {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -206,19 +237,14 @@ class ProfileScreen extends StatelessWidget {
                       );
                     },
                   ),
-
                   const Divider(height: 1),
-
                   ListTile(
                     leading: const Icon(
                       Icons.info_outline,
                       color: Color(0xFF087F5B),
                     ),
                     title: const Text('About Solar Advisor'),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 16,
-                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                     onTap: () {
                       showAboutDialog(
                         context: context,
@@ -232,9 +258,7 @@ class ProfileScreen extends StatelessWidget {
                 ],
               ),
             ),
-
             const SizedBox(height: 28),
-
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -242,10 +266,7 @@ class ProfileScreen extends StatelessWidget {
                 icon: const Icon(Icons.logout),
                 label: const Text(
                   'Logout',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red.shade600,
@@ -263,3 +284,6 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 }
+
+
+

@@ -1,5 +1,11 @@
 ﻿import 'package:material_ui/material_ui.dart';
+
 import 'product_details_screen.dart';
+import 'saved_products_screen.dart';
+
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -78,6 +84,20 @@ class _ProductsScreenState extends State<ProductsScreen> {
       appBar: AppBar(
         title: const Text('Solar Products'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Saved Products',
+            icon: const Icon(Icons.bookmark),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const SavedProductsScreen(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,18 +106,16 @@ class _ProductsScreenState extends State<ProductsScreen> {
             padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Text(
               'Explore Solar Products',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Wrap(
               spacing: 8,
-              children: ['All', 'Panels', 'Inverters', 'Batteries']
-                  .map((category) {
+              children: ['All', 'Panels', 'Inverters', 'Batteries'].map((
+                category,
+              ) {
                 return ChoiceChip(
                   label: Text(category),
                   selected: selectedCategory == category,
@@ -124,12 +142,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () {
+                      context.read<UserProvider>().setSelectedProduct(product);
+
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => ProductDetailsScreen(
-                            product: product,
-                          ),
+                          builder: (context) =>
+                              ProductDetailsScreen(product: product),
                         ),
                       );
                     },
@@ -180,3 +199,4 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
   }
 }
+
