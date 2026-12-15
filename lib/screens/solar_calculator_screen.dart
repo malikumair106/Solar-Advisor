@@ -9,6 +9,8 @@ import '../database/supabase_database.dart';
 import '../models/appliance_model.dart';
 import '../models/solar_plan_model.dart';
 import '../services/solar_calculator_service.dart';
+import 'home_screen.dart';
+import 'products_screen.dart' show currentSolarPalette;
 
 class ApplianceTemplate {
   final String id;
@@ -69,9 +71,7 @@ class CalculatorScreen extends StatefulWidget {
 }
 
 class _CalculatorScreenState extends State<CalculatorScreen> {
-  static const Color primaryGreen = Color(0xFF087F5B);
-  static const Color darkGreen = Color(0xFF064E3B);
-  static const Color backgroundColor = Color(0xFFF4F8F5);
+  late final SolarPalette p = currentSolarPalette();
 
   final List<ApplianceEntry> appliances = [];
 
@@ -84,15 +84,56 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   SolarCalculationResult? result;
   bool hasCalculated = false;
   int customCounter = 0;
+  String? expandedApplianceId;
 
   final List<ApplianceTemplate> predefinedAppliances = const [
     ApplianceTemplate(
+      id: 'wifi_router',
+      name: 'Router',
+      category: 'Electronics',
+      wattage: 15,
+      hours: 24,
+      icon: Icons.wifi,
+    ),
+    ApplianceTemplate(
+      id: 'led_bulb',
+      name: 'Electric Light',
+      category: 'Household',
+      wattage: 12,
+      hours: 6,
+      icon: Icons.lightbulb,
+    ),
+    ApplianceTemplate(
+      id: 'led_tv',
+      name: 'Television',
+      category: 'Electronics',
+      wattage: 100,
+      hours: 5,
+      icon: Icons.tv,
+    ),
+    ApplianceTemplate(
       id: 'ceiling_fan',
-      name: 'Ceiling Fan',
+      name: 'Electric Fan',
       category: 'Cooling',
       wattage: 80,
       hours: 8,
       icon: Icons.toys,
+    ),
+    ApplianceTemplate(
+      id: 'laptop',
+      name: 'Laptop',
+      category: 'Electronics',
+      wattage: 65,
+      hours: 6,
+      icon: Icons.laptop,
+    ),
+    ApplianceTemplate(
+      id: 'desktop_pc',
+      name: 'Desktop',
+      category: 'Electronics',
+      wattage: 250,
+      hours: 6,
+      icon: Icons.desktop_windows,
     ),
     ApplianceTemplate(
       id: 'pedestal_fan',
@@ -183,52 +224,12 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       icon: Icons.coffee,
     ),
     ApplianceTemplate(
-      id: 'led_tv',
-      name: 'LED TV',
-      category: 'Electronics',
-      wattage: 100,
-      hours: 5,
-      icon: Icons.tv,
-    ),
-    ApplianceTemplate(
-      id: 'desktop_pc',
-      name: 'Desktop PC',
-      category: 'Electronics',
-      wattage: 250,
-      hours: 6,
-      icon: Icons.desktop_windows,
-    ),
-    ApplianceTemplate(
-      id: 'laptop',
-      name: 'Laptop',
-      category: 'Electronics',
-      wattage: 65,
-      hours: 6,
-      icon: Icons.laptop,
-    ),
-    ApplianceTemplate(
-      id: 'wifi_router',
-      name: 'Wi-Fi Router',
-      category: 'Electronics',
-      wattage: 15,
-      hours: 24,
-      icon: Icons.wifi,
-    ),
-    ApplianceTemplate(
       id: 'printer',
       name: 'Printer',
       category: 'Electronics',
       wattage: 50,
       hours: 1,
       icon: Icons.print,
-    ),
-    ApplianceTemplate(
-      id: 'led_bulb',
-      name: 'LED Bulb',
-      category: 'Household',
-      wattage: 12,
-      hours: 6,
-      icon: Icons.lightbulb,
     ),
     ApplianceTemplate(
       id: 'tube_light',
@@ -292,13 +293,37 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     return ['All', 'Cooling', 'Kitchen', 'Electronics', 'Household', 'Water'];
   }
 
+  @override
+  void dispose() {
+    for (int i = 0; i < appliances.length; i++) {
+      appliances[i].dispose();
+    }
+
+    nameController.dispose();
+    wattageController.dispose();
+    hoursController.dispose();
+
+    super.dispose();
+  }
+
   void showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: p.dark ? p.surface : p.deep,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
   }
 
   bool isSelected(String id) {
     return appliances.any((item) => item.id == id);
+  }
+
+  ApplianceEntry? getEntryById(String id) {
+    final index = appliances.indexWhere((item) => item.id == id);
+    return index >= 0 ? appliances[index] : null;
   }
 
   void toggleAppliance(ApplianceTemplate template) {
@@ -308,6 +333,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
     setState(() {
       if (existingIndex >= 0) {
+        if (expandedApplianceId == template.id) {
+          expandedApplianceId = null;
+        }
         appliances[existingIndex].dispose();
         appliances.removeAt(existingIndex);
       } else {
@@ -321,8 +349,23 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             hours: template.hours.toString(),
           ),
         );
+        expandedApplianceId = template.id;
       }
 
+      updateCalculationValue();
+    });
+  }
+
+  void removeApplianceById(String id) {
+    final existingIndex = appliances.indexWhere((item) => item.id == id);
+    if (existingIndex < 0) return;
+
+    setState(() {
+      if (expandedApplianceId == id) {
+        expandedApplianceId = null;
+      }
+      appliances[existingIndex].dispose();
+      appliances.removeAt(existingIndex);
       updateCalculationValue();
     });
   }
@@ -344,10 +387,11 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
     setState(() {
       customCounter++;
+      final newId = 'custom_$customCounter';
 
       appliances.add(
         ApplianceEntry(
-          id: 'custom_$customCounter',
+          id: newId,
           category: 'Custom',
           icon: Icons.electrical_services,
           isCustom: true,
@@ -357,6 +401,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         ),
       );
 
+      expandedApplianceId = newId;
       nameController.clear();
       wattageController.clear();
       hoursController.clear();
@@ -365,14 +410,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     });
 
     showMessage('Custom appliance added successfully!');
-  }
-
-  void removeAppliance(int index) {
-    setState(() {
-      appliances[index].dispose();
-      appliances.removeAt(index);
-      updateCalculationValue();
-    });
   }
 
   SolarCalculationResult? getCalculation() {
@@ -384,11 +421,8 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       ApplianceEntry entry = appliances[i];
 
       String name = entry.nameController.text.trim();
-
       double? quantity = double.tryParse(entry.quantityController.text);
-
       double? wattage = double.tryParse(entry.wattageController.text);
-
       double? hours = double.tryParse(entry.hoursController.text);
 
       if (name.isEmpty ||
@@ -450,28 +484,66 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       return;
     }
 
-    final nameController = TextEditingController();
+    final planNameController = TextEditingController();
 
     await showDialog(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Save Solar Plan'),
+          backgroundColor: p.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: Text(
+            'Save Solar Plan',
+            style: TextStyle(
+              color: p.text,
+              fontWeight: FontWeight.w800,
+              fontSize: 18,
+            ),
+          ),
           content: TextField(
-            controller: nameController,
-            decoration: const InputDecoration(
+            controller: planNameController,
+            cursorColor: p.primary,
+            style: TextStyle(color: p.text, fontWeight: FontWeight.w700),
+            decoration: InputDecoration(
               labelText: 'Enter plan name',
-              border: OutlineInputBorder(),
+              labelStyle: TextStyle(color: p.sub),
+              filled: true,
+              fillColor: p.bg,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: p.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: p.primary, width: 1.6),
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: p.sub, fontWeight: FontWeight.w700),
+              ),
             ),
             ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.primary,
+                foregroundColor: p.dark ? Colors.black : Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
               onPressed: () async {
-                final name = nameController.text.trim();
+                final name = planNameController.text.trim();
 
                 if (name.isEmpty) return;
 
@@ -530,14 +602,17 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 Navigator.pop(dialogContext);
                 showMessage('Solar plan saved successfully!');
               },
-              child: const Text('Save'),
+              child: const Text(
+                'Save',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
           ],
         );
       },
     );
 
-    nameController.dispose();
+    planNameController.dispose();
   }
 
   void calculateSolarRequirement() {
@@ -558,158 +633,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     showMessage('Solar calculation completed!');
   }
 
-  Widget sectionHeading(String title, String subtitle, IconData icon) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE2F3E9),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, color: primaryGreen, size: 23),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: darkGreen,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget buildCategoryFilters() {
-    return SizedBox(
-      height: 42,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: categories.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          String category = categories[index];
-          bool selected = selectedCategory == category;
-
-          return ChoiceChip(
-            label: Text(category),
-            selected: selected,
-            onSelected: (value) {
-              setState(() {
-                selectedCategory = category;
-              });
-            },
-            selectedColor: primaryGreen,
-            backgroundColor: Colors.white,
-            labelStyle: TextStyle(
-              color: selected ? Colors.white : darkGreen,
-              fontWeight: FontWeight.w600,
-              fontSize: 11,
-            ),
-            side: BorderSide(
-              color: selected ? primaryGreen : Colors.grey.shade300,
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget buildPredefinedGrid() {
-    List<ApplianceTemplate> filteredAppliances = selectedCategory == 'All'
-        ? predefinedAppliances
-        : predefinedAppliances
-              .where((item) => item.category == selectedCategory)
-              .toList();
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: filteredAppliances.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 3.2,
-      ),
-      itemBuilder: (context, index) {
-        ApplianceTemplate template = filteredAppliances[index];
-        bool selected = isSelected(template.id);
-
-        return InkWell(
-          onTap: () => toggleAppliance(template),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? const Color(0xFFE4F4EA) : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? primaryGreen : const Color(0xFFE3EBE5),
-                width: selected ? 1.5 : 1,
-              ),
-            ),
-            child: Stack(
-              children: [
-                Align(
-                  alignment: Alignment.topRight,
-                  child: Icon(
-                    selected ? Icons.check_circle : Icons.add_circle_outline,
-                    color: selected ? primaryGreen : Colors.grey.shade400,
-                    size: 18,
-                  ),
-                ),
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(template.icon, color: primaryGreen, size: 20),
-                      const SizedBox(height: 3),
-                      Text(
-                        template.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: darkGreen,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${template.wattage} W',
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  double computeWh(ApplianceEntry? entry, {int defaultWatt = 0, double defaultHours = 1}) {
+    if (entry != null) {
+      final q = double.tryParse(entry.quantityController.text) ?? 1;
+      final w = double.tryParse(entry.wattageController.text) ?? defaultWatt.toDouble();
+      final h = double.tryParse(entry.hoursController.text) ?? defaultHours;
+      return q * w * h;
+    }
+    return defaultWatt * defaultHours;
   }
 
   Widget inputField({
@@ -720,368 +651,592 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }) {
     return TextField(
       controller: controller,
+      cursorColor: p.primary,
       keyboardType: numeric
           ? const TextInputType.numberWithOptions(decimal: true)
           : TextInputType.text,
       onChanged: onChanged,
+      style: TextStyle(
+        color: p.text,
+        fontWeight: FontWeight.w700,
+        fontSize: 12.5,
+      ),
       decoration: InputDecoration(
         labelText: label,
+        labelStyle: TextStyle(color: p.sub, fontSize: 11.5),
+        floatingLabelStyle: TextStyle(color: p.primary),
         filled: true,
-        fillColor: const Color(0xFFFAFCFA),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
+        fillColor: p.surface,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: const BorderSide(color: Color(0xFFE1EAE3)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: p.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: p.primary, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 11,
-          vertical: 13,
+          horizontal: 10,
+          vertical: 10,
         ),
       ),
     );
   }
 
-  Widget buildSelectedApplianceCard(int index) {
-    ApplianceEntry entry = appliances[index];
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFE3EBE5)),
-      ),
+  Widget buildTopHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
       child: Column(
         children: [
+          Row(
+            children: [
+              Pressable(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Text(
+                  'Solar Planner',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 34),
+            ],
+          ),
+          const SizedBox(height: 18),
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE2F3E9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(entry.icon, color: primaryGreen, size: 22),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: entry.nameController,
-                  onChanged: (_) => updateCalculation(),
-                  decoration: const InputDecoration(
-                    labelText: 'Appliance Name',
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: darkGreen,
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.18),
                   ),
                 ),
-              ),
-              IconButton(
-                onPressed: () => removeAppliance(index),
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-              ),
-            ],
-          ),
-          const SizedBox(height: 13),
-          Row(
-            children: [
-              Expanded(
-                child: inputField(
-                  controller: entry.quantityController,
-                  label: 'Quantity',
-                  numeric: true,
-                  onChanged: (_) => updateCalculation(),
+                child: const Icon(
+                  Icons.event_note_rounded,
+                  color: Colors.white,
+                  size: 24,
                 ),
               ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: inputField(
-                  controller: entry.wattageController,
-                  label: 'Watts',
-                  numeric: true,
-                  onChanged: (_) => updateCalculation(),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: inputField(
-                  controller: entry.hoursController,
-                  label: 'Hours/day',
-                  numeric: true,
-                  onChanged: (_) => updateCalculation(),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Text(
+                  'Add your household devices and runtime to plan a system.',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    height: 1.4,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 9),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              entry.isCustom
-                  ? 'Custom appliance'
-                  : 'Predefined appliance ï¿½ Readings are editable',
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-            ),
           ),
         ],
       ),
     );
   }
 
-  Widget buildManualEntry() {
+  Widget buildModeSwitch() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: p.dark ? p.bg : const Color(0xFFECEEF3),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE3EBE5)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          inputField(controller: nameController, label: 'Appliance Name'),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: inputField(
-                  controller: wattageController,
-                  label: 'Power (Watts)',
-                  numeric: true,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: inputField(
-                  controller: hoursController,
-                  label: 'Hours per day',
-                  numeric: true,
-                ),
-              ),
-            ],
+          Expanded(
+            child: _buildModeTab('Household Devices', 0),
           ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: addCustomAppliance,
-              icon: const Icon(Icons.add),
-              label: const Text('Add Custom Appliance'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryGreen,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(11),
-                ),
-              ),
-            ),
+          Expanded(
+            child: _buildModeTab('Custom Device', 1),
           ),
         ],
       ),
     );
   }
 
-  Widget buildInputTabs() {
-    List<Widget> selectedCards = [];
-
-    for (int i = 0; i < appliances.length; i++) {
-      if (selectedInputTab == 0 && !appliances[i].isCustom) {
-        selectedCards.add(buildSelectedApplianceCard(i));
-      }
-
-      if (selectedInputTab == 1 && appliances[i].isCustom) {
-        selectedCards.add(buildSelectedApplianceCard(i));
-      }
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE5EFE8),
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _buildInputTabButton(
-                  'Predefined Appliances',
-                  Icons.home_work_outlined,
-                  0,
-                ),
-              ),
-              Expanded(
-                child: _buildInputTabButton('Manual Entry', Icons.edit_note, 1),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        if (selectedInputTab == 0) ...[
-          sectionHeading(
-            'Choose Appliances',
-            'Select appliances commonly used in your home',
-            Icons.home_work_outlined,
-          ),
-          const SizedBox(height: 12),
-          buildCategoryFilters(),
-          const SizedBox(height: 12),
-          buildPredefinedGrid(),
-          const SizedBox(height: 22),
-          sectionHeading(
-            'Selected Appliances',
-            '${appliances.where((item) => !item.isCustom).length} predefined appliance(s) selected',
-            Icons.checklist,
-          ),
-        ],
-
-        if (selectedInputTab == 1) ...[
-          sectionHeading(
-            'Add Your Own Appliance',
-            'Enter details of an appliance not listed above',
-            Icons.add_circle_outline,
-          ),
-          const SizedBox(height: 12),
-          buildManualEntry(),
-          const SizedBox(height: 22),
-          sectionHeading(
-            'Your Custom Appliances',
-            '${appliances.where((item) => item.isCustom).length} custom appliance(s) added',
-            Icons.checklist,
-          ),
-        ],
-
-        const SizedBox(height: 12),
-
-        if (selectedCards.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE3EBE5)),
-            ),
-            child: Text(
-              selectedInputTab == 0
-                  ? 'Select appliances from the list above.'
-                  : 'No custom appliances added yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-            ),
-          ),
-
-        ...selectedCards,
-      ],
-    );
-  }
-
-  Widget _buildInputTabButton(String title, IconData icon, int index) {
-    bool isActive = selectedInputTab == index;
-
-    return InkWell(
+  Widget _buildModeTab(String label, int index) {
+    final active = selectedInputTab == index;
+    return Pressable(
       onTap: () {
         setState(() {
           selectedInputTab = index;
         });
       },
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 5),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: isActive ? primaryGreen : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          color: active ? p.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(13),
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
-        child: Column(
-          children: [
-            Icon(icon, size: 20, color: isActive ? Colors.white : darkGreen),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: isActive ? Colors.white : darkGreen,
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+            color: active ? p.text : p.sub,
+          ),
         ),
       ),
     );
   }
 
-  Widget buildResultCard() {
-    if (!hasCalculated || result == null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: const Color(0xFFE3EBE5)),
-        ),
-        child: Column(
-          children: [
-            const Icon(Icons.analytics_outlined, color: primaryGreen, size: 35),
-            const SizedBox(height: 8),
-            const Text(
-              'Your Solar Estimate',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: darkGreen,
-                fontSize: 16,
+  Widget buildCategoryChips() {
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final category = categories[index];
+          final active = selectedCategory == category;
+          return Pressable(
+            onTap: () {
+              setState(() {
+                selectedCategory = category;
+              });
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: active
+                    ? p.hero.first
+                    : (p.dark ? p.bg : const Color(0xFFECEEF3)),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                category,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: active ? Colors.white : p.sub,
+                ),
               ),
             ),
-            const SizedBox(height: 5),
-            Text(
-              'Enter your appliance details and press Calculate Solar Requirement to see your estimate.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-            ),
-          ],
-        ),
-      );
-    }
+          );
+        },
+      ),
+    );
+  }
 
-    return Container(
-      padding: const EdgeInsets.all(18),
+  Widget buildApplianceRowCard({
+    required String id,
+    required String displayName,
+    required IconData icon,
+    required Color accentColor,
+    required bool selected,
+    required ApplianceEntry? entry,
+    required double defaultWh,
+    required VoidCallback onRowTap,
+    required VoidCallback? onDeleteTap,
+  }) {
+    final bool isExpanded = selected && expandedApplianceId == id;
+    final double whValue = selected ? computeWh(entry) : defaultWh;
+    final cardFill = p.dark ? p.bg : const Color(0xFFEBECEF);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFE5F5EB), Color(0xFFF5FBF6)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+        color: cardFill,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: selected
+              ? p.primary.withValues(alpha: 0.35)
+              : Colors.transparent,
+          width: 1.2,
         ),
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: const Color(0xFFCDE8D5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: p.dark ? 0.18 : 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          InkWell(
+            onTap: onRowTap,
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(
+                      icon,
+                      color: accentColor,
+                      size: 25,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selected && entry != null
+                              ? entry.nameController.text
+                              : displayName,
+                          style: TextStyle(
+                            color: p.text,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (selected) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            '${whValue.toStringAsFixed(1)} Wh',
+                            style: TextStyle(
+                              color: p.sub,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (selected) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.hero.first.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Saved',
+                        style: TextStyle(
+                          color: p.dark ? p.accent : p.hero.first,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: onDeleteTap,
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.delete_outline,
+                          color: Color(0xFFE5383B),
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Icon(
+                    isExpanded
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.chevron_right_rounded,
+                    color: p.text.withValues(alpha: 0.7),
+                    size: 22,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded && entry != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Column(
+                children: [
+                  Divider(
+                    height: 12,
+                    color: p.border.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: inputField(
+                          controller: entry.quantityController,
+                          label: 'Qty',
+                          numeric: true,
+                          onChanged: (_) => updateCalculation(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: inputField(
+                          controller: entry.wattageController,
+                          label: 'Watts',
+                          numeric: true,
+                          onChanged: (_) => updateCalculation(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: inputField(
+                          controller: entry.hoursController,
+                          label: 'Hours/day',
+                          numeric: true,
+                          onChanged: (_) => updateCalculation(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildPredefinedList() {
+    List<ApplianceTemplate> filteredAppliances = selectedCategory == 'All'
+        ? predefinedAppliances
+        : predefinedAppliances
+            .where((item) => item.category == selectedCategory)
+            .toList();
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filteredAppliances.length,
+      itemBuilder: (context, index) {
+        final template = filteredAppliances[index];
+        final selected = isSelected(template.id);
+        final entry = getEntryById(template.id);
+        final color = p.services[index % p.services.length].first;
+
+        return buildApplianceRowCard(
+          id: template.id,
+          displayName: template.name,
+          icon: template.icon,
+          accentColor: color,
+          selected: selected,
+          entry: entry,
+          defaultWh: template.wattage * template.hours,
+          onRowTap: () {
+            if (!selected) {
+              toggleAppliance(template);
+            } else {
+              setState(() {
+                expandedApplianceId =
+                    expandedApplianceId == template.id ? null : template.id;
+              });
+            }
+          },
+          onDeleteTap: () => removeApplianceById(template.id),
+        );
+      },
+    );
+  }
+
+  Widget buildCustomSection() {
+    final customEntries =
+        appliances.where((item) => item.isCustom).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: p.dark ? p.bg : const Color(0xFFEBECEF),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
             children: [
-              Icon(Icons.analytics, color: primaryGreen, size: 23),
-              SizedBox(width: 9),
-              Text(
-                'Your Solar Estimate',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: darkGreen,
+              inputField(controller: nameController, label: 'Appliance Name'),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: inputField(
+                      controller: wattageController,
+                      label: 'Power (Watts)',
+                      numeric: true,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: inputField(
+                      controller: hoursController,
+                      label: 'Hours per day',
+                      numeric: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Pressable(
+                onTap: addCustomAppliance,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: p.hero.first,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add, color: Colors.white, size: 19),
+                      SizedBox(width: 6),
+                      Text(
+                        'Add Custom Device',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 17),
+        ),
+        const SizedBox(height: 16),
+        if (customEntries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: Text(
+                'No custom devices added yet.',
+                style: TextStyle(color: p.sub, fontSize: 12.5),
+              ),
+            ),
+          )
+        else
+          ...customEntries.map((entry) {
+            return buildApplianceRowCard(
+              id: entry.id,
+              displayName: entry.nameController.text,
+              icon: entry.icon,
+              accentColor: p.primary,
+              selected: true,
+              entry: entry,
+              defaultWh: computeWh(entry),
+              onRowTap: () {
+                setState(() {
+                  expandedApplianceId =
+                      expandedApplianceId == entry.id ? null : entry.id;
+                });
+              },
+              onDeleteTap: () => removeApplianceById(entry.id),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget buildResultCard() {
+    if (!hasCalculated || result == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8, bottom: 16),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: p.hero,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: p.hero.first.withValues(alpha: 0.32),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.analytics, color: Colors.white, size: 20),
+              const SizedBox(width: 8),
+              const Text(
+                'Your Solar Plan',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${result!.solarCapacity.toStringAsFixed(2)} kW',
+                  style: TextStyle(
+                    color: p.accent,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
           buildResultRow(
             'Daily Consumption',
             '${result!.dailyUnits.toStringAsFixed(2)} kWh',
@@ -1090,34 +1245,57 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             'Monthly Consumption',
             '${result!.monthlyUnits.toStringAsFixed(2)} kWh',
           ),
-          const Divider(height: 22),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Divider(
+              height: 1,
+              color: Colors.white.withValues(alpha: 0.22),
+            ),
+          ),
           buildResultRow(
             'Required Solar Capacity',
             '${result!.solarCapacity.toStringAsFixed(2)} kW',
           ),
-          buildResultRow('550W Solar Panels', '${result!.panelCount} Panels'),
-          const SizedBox(height: 12),
-          Text(
-            'This estimate is based on your entered appliance readings. '
-            'Based on 4.5 peak sun hours and 80% system efficiency. '
-            'Actual requirements depend on location, roof conditions, '
-            'shading and equipment.',
+          buildResultRow(
+            '550W Solar Panels',
+            '${result!.panelCount} Panels',
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Based on 4.5 peak sun hours and 80% system efficiency.',
             style: TextStyle(
               fontSize: 11,
-              color: Colors.grey.shade700,
-              height: 1.5,
+              color: Colors.white70,
             ),
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: saveCurrentPlan,
-              icon: const Icon(Icons.bookmark_add_outlined),
-              label: const Text('Save This Plan'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: primaryGreen,
-                padding: const EdgeInsets.symmetric(vertical: 13),
+          const SizedBox(height: 14),
+          Pressable(
+            onTap: saveCurrentPlan,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                color: p.accent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.bookmark_add_outlined,
+                    size: 18,
+                    color: p.dark ? Colors.black : p.deep,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Save This Plan',
+                    style: TextStyle(
+                      color: p.dark ? Colors.black : p.deep,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1128,21 +1306,21 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
 
   Widget buildResultRow(String title, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(color: darkGreen, fontSize: 13),
+              style: const TextStyle(color: Colors.white70, fontSize: 12.5),
             ),
           ),
           Text(
             value,
             style: const TextStyle(
-              color: darkGreen,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 13.5,
             ),
           ),
         ],
@@ -1151,116 +1329,97 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 
   @override
-  void dispose() {
-    for (int i = 0; i < appliances.length; i++) {
-      appliances[i].dispose();
-    }
-
-    nameController.dispose();
-    wattageController.dispose();
-    hoursController.dispose();
-
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        title: const Text(
-          'Solar Calculator',
-          style: TextStyle(color: darkGreen, fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: darkGreen,
-        elevation: 0,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      backgroundColor: p.hero.first,
+      body: SafeArea(
+        bottom: false,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: darkGreen,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.solar_power, color: Colors.white, size: 32),
-                  SizedBox(height: 10),
-                  Text(
-                    'Calculate Your Solar Needs',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Select your home appliances, edit their usage and discover your solar requirements.',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 25),
-            buildInputTabs(),
-
-            const SizedBox(height: 27),
-
-            sectionHeading(
-              '4. Your Solar Results',
-              'Your estimate updates as you edit valid readings',
-              Icons.analytics_outlined,
-            ),
-
-            const SizedBox(height: 14),
-
-            buildResultCard(),
-
-            const SizedBox(height: 18),
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: calculateSolarRequirement,
-                icon: const Icon(Icons.calculate_outlined),
-                label: const Text(
-                  'Calculate Solar Requirement',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryGreen,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(13),
+            buildTopHeader(),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
                   ),
                 ),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            buildModeSwitch(),
+                            const SizedBox(height: 14),
+                            if (selectedInputTab == 0) ...[
+                              buildCategoryChips(),
+                              const SizedBox(height: 14),
+                              buildPredefinedList(),
+                            ] else ...[
+                              buildCustomSection(),
+                            ],
+                            buildResultCard(),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        10,
+                        16,
+                        MediaQuery.of(context).padding.bottom + 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 10,
+                            offset: const Offset(0, -4),
+                          ),
+                        ],
+                      ),
+                      child: Pressable(
+                        onTap: calculateSolarRequirement,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          decoration: BoxDecoration(
+                            color: p.hero.first,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                appliances.isEmpty
+                                    ? 'Get Plan'
+                                    : 'Get Plan (${appliances.length})',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-
-            const SizedBox(height: 25),
           ],
         ),
       ),
     );
   }
 }
-
-
-
-
-
-
