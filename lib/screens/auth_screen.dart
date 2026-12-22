@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/user_provider.dart';
 import 'home_screen.dart';
+import 'loading_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -69,114 +70,117 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Future<void> submitForm() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
 
-    setState(() {
-      isLoading = true;
-    });
+Future<void> submitForm() async {
+  if (isLoading) return;
 
-    try {
-      final supabase = Supabase.instance.client;
+  if (!_formKey.currentState!.validate()) {
+    return;
+  }
 
-      if (isLogin) {
-        final response = await supabase.auth.signInWithPassword(
-          email: emailController.text.trim(),
-          password: passwordController.text,
-        );
+  setState(() {
+    isLoading = true;
+  });
 
+  try {
+    final supabase = Supabase.instance.client;
+
+    if (isLogin) {
+      final response = await supabase.auth.signInWithPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+      );
+
+      final user = response.user;
+      final email = user?.email ?? emailController.text.trim();
+
+      final name =
+          user?.userMetadata?['full_name']?.toString() ??
+          (email.contains('@') ? email.split('@')[0] : '');
+
+      if (!mounted) return;
+
+      context.read<UserProvider>().setUserName(name);
+      context.read<UserProvider>().setUserEmail(email);
+
+      // Only ONE navigation after successful login.
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const LoadingScreen(),
+        ),
+      );
+    } else {
+      final response = await supabase.auth.signUp(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+        data: {
+          'full_name': nameController.text.trim(),
+        },
+      );
+
+      if (!mounted) return;
+
+      if (response.session != null) {
         final user = response.user;
-        final email = user?.email ?? emailController.text.trim();
-        final name =
-            user?.userMetadata?['full_name']?.toString() ??
-            (email.contains('@') ? email.split('@')[0] : '');
-
-        if (!mounted) return;
+        final email = user?.email ?? '';
+        final name = nameController.text.trim();
 
         context.read<UserProvider>().setUserName(name);
         context.read<UserProvider>().setUserEmail(email);
 
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const HomeScreen()),
+          MaterialPageRoute(
+            builder: (_) => const LoadingScreen(),
+          ),
         );
       } else {
-        final response = await supabase.auth.signUp(
-          email: emailController.text.trim(),
-          password: passwordController.text,
-          data: {'full_name': nameController.text.trim()},
-        );
-
-        if (!mounted) return;
-
-        if (response.session != null) {
-          final user = response.user;
-          final email = user?.email ?? '';
-          final name = nameController.text.trim();
-
-          context.read<UserProvider>().setUserName(name);
-          context.read<UserProvider>().setUserEmail(email);
-
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const HomeScreen()),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text(
-                'Account created! Please verify your email, then login.',
-              ),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-          );
-
-          setState(() {
-            isLogin = true;
-            passwordController.clear();
-          });
-        }
-      }
-    } on AuthException catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFE5383B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Something went wrong: $error'),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFE5383B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) {
         setState(() {
-          isLoading = false;
+          isLogin = true;
+          passwordController.clear();
         });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Account created! Please verify your email, then login.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: surface,
+          ),
+        );
       }
     }
+  } on AuthException catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error.message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFFE5383B),
+      ),
+    );
+  } catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Something went wrong: $error'),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFFE5383B),
+      ),
+    );
+  } finally {
+    if (mounted) {
+      setState(() {
+        isLoading = false;
+      });
+    }
   }
+}
+
 
   Widget reveal(int index, Widget child) {
     final start = (index * 0.1).clamp(0.0, 0.55);
@@ -717,3 +721,5 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     );
   }
 }
+
+
